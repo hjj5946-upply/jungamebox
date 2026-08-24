@@ -1,5 +1,6 @@
 //src/pages/CatSudokuPage.tsx
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { Cat, Lightbulb, RotateCcw, Shuffle, X } from "lucide-react";
 import GameLayout from "../layouts/GameLayout";
 import Confetti from "../components/Confetti";
@@ -16,7 +17,8 @@ import Confetti from "../components/Confetti";
    조작
    - X 는 전부 이용자가 직접 찍는다(자동 표시 없음).
    - 빈 칸을 한 번 탭 → X, X 를 다시 탭 → 해제(빈 칸).
-   - 빈 칸에서 연속으로 두 번 탭 → 고양이. 고양이를 탭하면 지워진다.
+   - 같은 칸을 연속으로 두 번 탭 → 고양이(X 가 찍혀 있어도 바로). 고양이를 탭하면 지워진다.
+   - 판 위를 쓸면(드래그) 지나간 빈 칸에 X 가 이어서 찍힌다.
    - 고양이를 틀린 칸에 놓으면 기회가 1 줄고, 3번 다 쓰면 판이 초기화된다.
    ──────────────────────────────────────────────────────────── */
 
@@ -84,18 +86,18 @@ function buzz(pattern: number | number[]) {
 }
 
 /** 마지막 탭 기록 (두 번 탭 판정용) */
-type TapMemo = { idx: number; at: number; wasEmpty: boolean };
+type TapMemo = { idx: number; at: number };
 
 type TapAction = "toggleX" | "clearCat" | "tryCat";
 
 /**
  * 탭 한 번이 어떤 동작인지 결정한다.
  * - 고양이가 있는 칸 → 지우기
- * - 빈 칸에서 시작한 연속 탭(DOUBLE_TAP_MS 이내) → 고양이 놓기 시도
+ * - 같은 칸 연속 탭(DOUBLE_TAP_MS 이내) → 고양이 놓기 시도
  * - 그 밖 → X 켜기/끄기
  *
- * "빈 칸에서 시작"을 따지는 이유: X 를 지우려고 두 번 누른 걸 고양이 시도로
- * 착각하면 기회가 그냥 날아간다.
+ * X 가 찍힌 칸에서도 두 번 탭이면 바로 고양이로 간다. 첫 탭이 X 를 잠깐
+ * 지우지만 어차피 고양이/빈 칸으로 덮이므로 결과는 같다.
  */
 function resolveTap(
   current: Mark,
@@ -104,12 +106,7 @@ function resolveTap(
   last: TapMemo | null
 ): TapAction {
   if (current === 2) return "clearCat";
-  if (
-    last !== null &&
-    last.idx === idx &&
-    last.wasEmpty &&
-    now - last.at < DOUBLE_TAP_MS
-  ) {
+  if (last !== null && last.idx === idx && now - last.at < DOUBLE_TAP_MS) {
     return "tryCat";
   }
   return "toggleX";
@@ -838,10 +835,16 @@ export default function CatSudokuPage() {
   const [elapsed, setElapsed] = useState(0);
   const [confetti, setConfetti] = useState(false);
 
-  // 두 번 탭 판정용. 빈 칸을 누른 뒤 DOUBLE_TAP_MS 안에 같은 칸을 또 누르면 고양이 시도.
+  // 두 번 탭 판정용. DOUBLE_TAP_MS 안에 같은 칸을 또 누르면 고양이 시도.
   const lastTapRef = useRef<TapMemo | null>(null);
   // 같은 칸을 연달아 틀려도 빨간 표시가 다시 뜨도록, 매번 새 객체를 만들기 위한 카운터
   const wrongSeqRef = useRef(0);
+  // 드래그로 X 를 이어 찍는 중의 상태. moved 는 시작 칸을 벗어났는지.
+  const dragRef = useRef<{ moved: boolean; last: number } | null>(null);
+  // 드래그로 끝난 제스처가 마지막에 click 까지 발생시키는 경우가 있어 한 번 무시한다.
+  const skipClickRef = useRef(false);
+  // marks 의 최신값 사본. 드래그 중에는 리렌더보다 pointermove 가 빨라 state 를 못 믿는다.
+  const marksRef = useRef<Mark[]>([]);
 
   // 판 생성. 생성 중에 난이도를 바꾸거나 새 문제를 누르면 이전 작업은 버린다.
   useEffect(() => {
@@ -888,6 +891,26 @@ export default function CatSudokuPage() {
   useEffect(() => {
     if (won) setConfetti(true);
   }, [won]);
+
+  // 렌더될 때마다 사본을 맞춰 둔다. 드래그 중 연속 갱신은 paintX 가 직접 한다.
+  useEffect(() => {
+    marksRef.current = marks;
+  }, [marks]);
+
+  // 모바일 브라우저의 "위에서 아래로 당겨 새로고침"을 이 페이지에서만 끈다.
+  // 판을 쓸어 X 를 찍다가 새로고침이 걸리면 풀던 판이 통째로 날아간다.
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtml = html.style.overscrollBehaviorY;
+    const prevBody = body.style.overscrollBehaviorY;
+    html.style.overscrollBehaviorY = "none";
+    body.style.overscrollBehaviorY = "none";
+    return () => {
+      html.style.overscrollBehaviorY = prevHtml;
+      body.style.overscrollBehaviorY = prevBody;
+    };
+  }, []);
 
   // 틀린 자리 빨간 표시는 잠깐만
   useEffect(() => {
@@ -943,7 +966,57 @@ export default function CatSudokuPage() {
     if (used >= MAX_MISTAKES) setFailed(true); // 잠시 뒤 새 판으로 교체된다
   };
 
+  /** 빈 칸에만 X 를 찍는다. 고양이와 이미 찍힌 X 는 건드리지 않는다. */
+  const paintX = (idx: number) => {
+    if ((marksRef.current[idx] ?? 0) !== 0) return;
+    const next = [...marksRef.current];
+    next[idx] = 1;
+    marksRef.current = next; // 다음 pointermove 가 이 값을 보게 한다
+    setMarks(next);
+    buzz(8); // 한 칸씩 지나가는 감각. 탭(12)보다 약하게
+  };
+
+  /** 좌표 아래에 있는 칸 번호. 손가락이 옮겨간 칸을 찾는 용도. */
+  const cellAt = (x: number, y: number): number | null => {
+    const el = document.elementFromPoint(x, y);
+    const raw = el?.closest<HTMLElement>("[data-cell]")?.dataset.cell;
+    return raw === undefined ? null : Number(raw);
+  };
+
+  const handlePointerDown = (e: ReactPointerEvent) => {
+    skipClickRef.current = false;
+    if (!puzzle || won || failed) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    dragRef.current = { moved: false, last: cellAt(e.clientX, e.clientY) ?? -1 };
+  };
+
+  const handlePointerMove = (e: ReactPointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag || !puzzle || won || failed) return;
+    const idx = cellAt(e.clientX, e.clientY);
+    if (idx === null || idx === drag.last) return;
+
+    // 시작 칸을 벗어난 순간부터 드래그로 본다 → 시작 칸도 같이 X 를 찍는다
+    if (!drag.moved) {
+      drag.moved = true;
+      lastTapRef.current = null; // 두 번 탭 판정은 무효
+      if (drag.last >= 0) paintX(drag.last);
+    }
+    drag.last = idx;
+    paintX(idx);
+  };
+
+  const handlePointerEnd = () => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (drag?.moved) skipClickRef.current = true;
+  };
+
   const handleCell = (idx: number) => {
+    if (skipClickRef.current) {
+      skipClickRef.current = false;
+      return;
+    }
     if (!puzzle || won || failed) return;
     const current = marks[idx] ?? 0;
     const now = performance.now();
@@ -968,7 +1041,7 @@ export default function CatSudokuPage() {
 
     // 한 번 탭 = X 켜기/끄기
     buzz(12); // 고양이(35)보다 약하게 — 표시만 바뀐다는 감각
-    lastTapRef.current = { idx, at: now, wasEmpty: current === 0 };
+    lastTapRef.current = { idx, at: now };
     setMarks((prev) => {
       const next = [...prev];
       next[idx] = current === 1 ? 0 : 1;
@@ -1059,7 +1132,8 @@ export default function CatSudokuPage() {
             </h3>
             <ul className="list-inside list-disc space-y-1">
               <li>빈 칸을 한 번 탭하면 X, X 를 다시 탭하면 지워집니다.</li>
-              <li>빈 칸을 연속으로 두 번 탭하면 고양이를 놓습니다.</li>
+              <li>같은 칸을 연속으로 두 번 탭하면 고양이를 놓습니다.</li>
+              <li>판 위를 쭉 쓸면 지나간 빈 칸에 X 가 한 번에 찍힙니다.</li>
               <li>
                 고양이가 없는 자리에 놓으면 기회가 줄고,{" "}
                 <span className="font-semibold text-rose-400">
@@ -1167,10 +1241,16 @@ export default function CatSudokuPage() {
           )}
         </section>
 
-        {/* 판 — 테두리 없이 칸끼리 아주 좁은 간격만 두어 색으로 구역을 구분한다 */}
+        {/* 판 — 테두리 없이 칸끼리 아주 좁은 간격만 두어 색으로 구역을 구분한다.
+            touch-none: 판 위 드래그는 스크롤/당겨 새로고침이 아니라 X 찍기로 쓴다.
+            (판 밖 여백에서는 그대로 스크롤된다) */}
         <section className="flex justify-center">
           <div
-            className={`grid aspect-square w-full gap-[2px] ${GRID_COLS[n]} ${GRID_ROWS[n]}`}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={handlePointerEnd}
+            className={`grid aspect-square w-full touch-none gap-[2px] ${GRID_COLS[n]} ${GRID_ROWS[n]}`}
           >
             {puzzle.region.map((g, idx) => {
               const r = Math.floor(idx / n);
@@ -1187,8 +1267,9 @@ export default function CatSudokuPage() {
                   key={idx}
                   type="button"
                   onClick={() => handleCell(idx)}
+                  data-cell={idx}
                   aria-label={`${r + 1}행 ${c + 1}열`}
-                  className={`flex h-full w-full min-h-0 min-w-0 touch-manipulation select-none items-center justify-center overflow-hidden rounded-[2px] p-0 transition active:brightness-90 ${cellClasses}`}
+                  className={`flex h-full w-full min-h-0 min-w-0 touch-none select-none items-center justify-center overflow-hidden rounded-[2px] p-0 transition active:brightness-90 ${cellClasses}`}
                 >
                   {isWrong ? (
                     <Cat
@@ -1238,8 +1319,8 @@ export default function CatSudokuPage() {
           </div>
 
           <p className="mt-2.5 text-[13px] leading-relaxed text-slate-400">
-            한 번 탭 = X 표시/해제 · 빈 칸 연속 두 번 탭 = 고양이 · 고양이 탭 =
-            지우기
+            한 번 탭 = X 표시/해제 · 연속 두 번 탭 = 고양이 · 고양이 탭 =
+            지우기 · 쓸어서 X 여러 칸
             <br />
             X 는 자동으로 찍히지 않습니다. 힌트는 판마다 {MAX_HINTS}번, 고양이를
             틀릴 기회는 {MAX_MISTAKES}번(다 쓰면 새 문제로 바뀝니다).
