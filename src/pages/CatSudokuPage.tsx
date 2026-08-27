@@ -839,8 +839,13 @@ export default function CatSudokuPage() {
   const lastTapRef = useRef<TapMemo | null>(null);
   // 같은 칸을 연달아 틀려도 빨간 표시가 다시 뜨도록, 매번 새 객체를 만들기 위한 카운터
   const wrongSeqRef = useRef(0);
-  // 드래그로 X 를 이어 찍는 중의 상태. moved 는 시작 칸을 벗어났는지.
-  const dragRef = useRef<{ moved: boolean; last: number } | null>(null);
+  // 드래그로 X 를 이어 찍거나 지우는 중의 상태. moved 는 시작 칸을 벗어났는지.
+  // mode 는 시작 칸이 X 였는지로 정해진다 — X 에서 시작하면 지나가는 X 를 쭉 지운다.
+  const dragRef = useRef<{
+    moved: boolean;
+    last: number;
+    mode: "paint" | "erase";
+  } | null>(null);
   // 드래그로 끝난 제스처가 마지막에 click 까지 발생시키는 경우가 있어 한 번 무시한다.
   const skipClickRef = useRef(false);
   // marks 의 최신값 사본. 드래그 중에는 리렌더보다 pointermove 가 빨라 state 를 못 믿는다.
@@ -966,11 +971,15 @@ export default function CatSudokuPage() {
     if (used >= MAX_MISTAKES) setFailed(true); // 잠시 뒤 새 판으로 교체된다
   };
 
-  /** 빈 칸에만 X 를 찍는다. 고양이와 이미 찍힌 X 는 건드리지 않는다. */
-  const paintX = (idx: number) => {
-    if ((marksRef.current[idx] ?? 0) !== 0) return;
+  /**
+   * 드래그가 지나간 칸을 mode 에 맞게 바꾼다. 고양이는 어느 쪽이든 건드리지 않는다.
+   * paint = 빈 칸에만 X 를 찍고, erase = 이미 찍힌 X 만 지운다.
+   */
+  const applyDrag = (idx: number, mode: "paint" | "erase") => {
+    const current = marksRef.current[idx] ?? 0;
+    if (mode === "paint" ? current !== 0 : current !== 1) return;
     const next = [...marksRef.current];
-    next[idx] = 1;
+    next[idx] = mode === "paint" ? 1 : 0;
     marksRef.current = next; // 다음 pointermove 가 이 값을 보게 한다
     setMarks(next);
     buzz(8); // 한 칸씩 지나가는 감각. 탭(12)보다 약하게
@@ -987,7 +996,10 @@ export default function CatSudokuPage() {
     skipClickRef.current = false;
     if (!puzzle || won || failed) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    dragRef.current = { moved: false, last: cellAt(e.clientX, e.clientY) ?? -1 };
+    const start = cellAt(e.clientX, e.clientY) ?? -1;
+    // X 에서 시작하면 지우기, 그 외(빈 칸·고양이·판 밖)에서 시작하면 찍기
+    const mode = (marksRef.current[start] ?? 0) === 1 ? "erase" : "paint";
+    dragRef.current = { moved: false, last: start, mode };
   };
 
   const handlePointerMove = (e: ReactPointerEvent) => {
@@ -1000,10 +1012,10 @@ export default function CatSudokuPage() {
     if (!drag.moved) {
       drag.moved = true;
       lastTapRef.current = null; // 두 번 탭 판정은 무효
-      if (drag.last >= 0) paintX(drag.last);
+      if (drag.last >= 0) applyDrag(drag.last, drag.mode);
     }
     drag.last = idx;
-    paintX(idx);
+    applyDrag(idx, drag.mode);
   };
 
   const handlePointerEnd = () => {
