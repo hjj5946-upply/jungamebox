@@ -4,6 +4,8 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { Cat, Lightbulb, RotateCcw, Shuffle, X } from "lucide-react";
 import GameLayout from "../layouts/GameLayout";
 import Confetti from "../components/Confetti";
+import catImg1 from "../assets/cat_1.webp";
+import catImg2 from "../assets/cat_2.webp";
 
 /* ────────────────────────────────────────────────────────────
    색상 스도쿠 (고양이 찾기)
@@ -113,8 +115,9 @@ function resolveTap(
 }
 
 // 구역 색 후보. slate 는 표면 토큰이라 테마에 따라 뒤집히므로 장식용으로 쓰지 않는다.
-// 아이콘을 검정으로 얹기 때문에 검정 대비 4.5:1 이상인 명도만 남겼고, 라이트/다크 어느
-// 쪽에서도 그대로 읽힌다.
+// 원래 검정 아이콘 대비 4.5:1 이상인 명도만 남긴 목록이다. 지금은 X 가 흰색이고
+// 고양이는 사진이라 색 자체로는 대비를 보장할 수 없어, 둘 다 어두운 테두리 그림자를
+// 깔아서 밝은 칸 위에서도 읽히게 한다(CAT_SHADOW / X_SHADOW).
 //
 // 클래스명은 Tailwind 가 스캔할 수 있게 완성형으로 적어 둔다(동적 조합 금지). hex 는
 // 색끼리 얼마나 달라 보이는지 재는 데만 쓰고, 화면은 항상 클래스로 칠한다.
@@ -758,6 +761,37 @@ function formatTimeKo(sec: number): string {
    고양이를 실제로 얹은 작은 판 3개로 규칙을 보여 준다.
    ─────────────────────────────────────────────────────────── */
 
+/* ── 칸에 얹는 표시 ────────────────────────────────────────
+   고양이는 아이콘이 아니라 사진 두 종을 번갈아 쓴다(행 번호 짝/홀 → 반반).
+   사진도 X 도 밝은 색 칸 위에서는 묻히기 쉬워서, 둘 다 어두운 그림자를
+   테두리처럼 깔아 어떤 구역 색 위에서도 형태가 보이게 한다.
+   ─────────────────────────────────────────────────────── */
+
+/** 고양이 사진 2종. 행 번호로 갈라서 판마다 반반씩 나온다. */
+const CAT_IMAGES = [catImg1, catImg2];
+const catImageForRow = (row: number) => CAT_IMAGES[row % CAT_IMAGES.length];
+
+const CAT_SHADOW = "[filter:drop-shadow(0_0_1.5px_rgba(0,0,0,0.55))]";
+const X_SHADOW = "[filter:drop-shadow(0_0_1.5px_rgba(0,0,0,0.85))]";
+
+/** 칸 안에 놓는 고양이 사진. row 로 어느 사진을 쓸지 정한다. */
+function CatMark({
+  row,
+  className = "",
+}: {
+  row: number;
+  className?: string;
+}) {
+  return (
+    <img
+      src={catImageForRow(row)}
+      alt=""
+      draggable={false}
+      className={`pointer-events-none h-[86%] w-[86%] select-none object-contain ${CAT_SHADOW} ${className}`}
+    />
+  );
+}
+
 type MiniMark = "cat" | "x" | null;
 type MiniCell = { color: string; mark: MiniMark };
 
@@ -765,9 +799,11 @@ type MiniCell = { color: string; mark: MiniMark };
 function MiniBoard({
   colsClass,
   cells,
+  cols,
 }: {
   colsClass: string;
   cells: MiniCell[];
+  cols: number;
 }) {
   return (
     <div className={`grid w-full gap-[2px] ${colsClass}`}>
@@ -777,9 +813,12 @@ function MiniBoard({
           className={`flex aspect-square items-center justify-center rounded-[2px] ${cell.color}`}
         >
           {cell.mark === "cat" ? (
-            <Cat strokeWidth={2.4} className="h-[72%] w-[72%] text-black" />
+            <CatMark row={Math.floor(i / cols)} />
           ) : cell.mark === "x" ? (
-            <X strokeWidth={3} className="h-[60%] w-[60%] text-black/55" />
+            <X
+              strokeWidth={3}
+              className={`h-[60%] w-[60%] text-white ${X_SHADOW}`}
+            />
           ) : null}
         </div>
       ))}
@@ -1116,7 +1155,7 @@ export default function CatSudokuPage() {
             <div className="grid grid-cols-3 gap-3">
               {RULE_EXAMPLES.map((ex) => (
                 <div key={ex.caption} className="flex flex-col gap-1.5">
-                  <MiniBoard colsClass="grid-cols-4" cells={ex.cells} />
+                  <MiniBoard colsClass="grid-cols-4" cols={4} cells={ex.cells} />
                   <p className="text-center text-[12px] font-medium leading-snug text-slate-300">
                     {ex.caption}
                   </p>
@@ -1284,17 +1323,17 @@ export default function CatSudokuPage() {
                   className={`flex h-full w-full min-h-0 min-w-0 touch-none select-none items-center justify-center overflow-hidden rounded-[2px] p-0 transition active:brightness-90 ${cellClasses}`}
                 >
                   {isWrong ? (
-                    <Cat
-                      strokeWidth={2.6}
-                      className="h-[72%] w-[72%] animate-pulse text-red-700"
+                    <CatMark
+                      row={r}
+                      className="animate-pulse [filter:drop-shadow(0_0_2px_rgb(185,28,28))]"
                     />
                   ) : mark === 2 ? (
-                    <Cat
-                      strokeWidth={2.2}
-                      className="h-[72%] w-[72%] text-black"
-                    />
+                    <CatMark row={r} />
                   ) : mark === 1 ? (
-                    <X strokeWidth={3} className="h-[62%] w-[62%] text-black/70" />
+                    <X
+                      strokeWidth={3}
+                      className={`h-[62%] w-[62%] text-white ${X_SHADOW}`}
+                    />
                   ) : null}
                 </button>
               );
