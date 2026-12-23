@@ -9,7 +9,6 @@ import RacePage from "./pages/RacePage";
 import RoulettePage from "./pages/RoulettePage";
 import CardPage from "./pages/CardPage";
 import LottoPage from "./pages/LottoPage";
-import BalancePage from "./pages/BalancePage";
 import NumberGamePage from "./pages/NumberGamePage";
 import BingoPage from "./pages/BingoPage";
 import TimingPage from "./pages/TimingPage";
@@ -39,8 +38,7 @@ export default function App() {
     <div className="relative flex h-dvh justify-center overflow-hidden bg-slate-950">
       <PixelDrift />
 
-      {/* id: 뷰포트 기준(position:fixed) 오버레이가 이 열의 크기에 맞춰지도록 참조용
-          (예: BalancePage 의 이미지 확대) */}
+      {/* id: 뷰포트 기준(position:fixed) 오버레이가 이 열의 크기에 맞춰지도록 참조용 */}
       <div
         id="app-shell"
         className="relative z-10 h-full w-full max-w-md bg-slate-900 shadow-2xl shadow-black/20 ring-1 ring-veil/10 dark:shadow-black/70"
@@ -66,7 +64,6 @@ export default function App() {
               <Route path="/games/roulette" element={<RoulettePage />} />
               <Route path="/games/card" element={<CardPage />} />
               <Route path="/games/lotto" element={<LottoPage />} />
-              <Route path="/games/balance" element={<BalancePage />} />
               <Route path="/games/speed" element={<NumberGamePage />} />
               <Route path="/games/bingo" element={<BingoPage />} />
               <Route path="/games/timing" element={<TimingPage />} />

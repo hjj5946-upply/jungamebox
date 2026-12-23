@@ -1,0 +1,86 @@
+# 02. 아키텍처
+
+## 실행 흐름
+
+```
+index.html          저장된 테마를 첫 페인트 전에 적용
+  └ src/main.tsx    콘솔 배너, createRoot, StrictMode
+      └ src/App.tsx 앱 셸, 배경 장식, BrowserRouter, 전체 라우트
+          ├ MainLayout → 홈, 이용약관
+          └ GameLayout → 모든 게임
+                └ 랭킹 게임만 src/lib/* → Supabase
+```
+
+## 폴더
+
+```
+.github/workflows/deploy.yml   자동 배포
+public/                        해시 없이 그대로 복사되는 파일
+src/
+  App.tsx                      앱 셸과 라우트 전체
+  index.css                    테마 색 변수, 키프레임
+  layouts/                     MainLayout, GameLayout
+  pages/                       화면 1개 = 파일 1개
+  components/                  공용 컴포넌트
+    PixelDrift.tsx             배경 픽셀 장식
+    Logo.tsx, LogoMark.tsx     mainlogo.svg에서 만든 인라인 SVG
+    *LeaderboardPanel.tsx      랭킹 패널 2종
+    pinball/PinballCanvas.tsx  핀볼 물리와 그리기
+  data/                        게임 목록, 문항, 명언 등
+  lib/                         Supabase, 닉네임 검증, 테마, 이벤트 시각
+  assets/                      import해서 쓰는 이미지
+supabase/speed_scores.sql      1 to 48 랭킹 스키마
+```
+
+## 앱 셸과 레이아웃
+
+`App.tsx`의 바깥 컨테이너가 화면 높이(`h-dvh`)를 고정하고, 가운데 `#app-shell`(최대 448px)에 모든 화면을 그립니다. 문서 전체가 아니라 **레이아웃 안쪽이 스크롤**됩니다.
+
+| | MainLayout | GameLayout |
+|---|---|---|
+| 사용처 | 홈, 이용약관 | 게임 전체 |
+| 높이 | `h-full` | `h-full` |
+| 상단 | `TopBar`(로고, 테마 전환) | 홈으로 가는 뒤로가기, 제목 |
+| 하단 | 카카오페이 후원, `BottomBar` | 없음 |
+| 스크롤 | 본문만. 스크롤바 대신 `ScrollHint` 표시 | `main` 영역 |
+
+레이아웃에는 배경색이 없습니다. `#app-shell`의 바탕색과 `PixelDriftBackdrop`이 비쳐 보이게 하기 위해서입니다.
+
+## 라우팅
+
+- 라우트는 모두 `src/App.tsx`에 정적으로 등록합니다.
+- `BrowserRouter`를 쓰므로 주소에 `#`이 없습니다. GitHub Pages에서 직접 진입했을 때의 404는 `404.html` 사본으로 처리합니다([05](05-build-deploy.md)).
+- 일치하는 경로가 없을 때 보여줄 화면(`path="*"`)이 없습니다([06의 M-6](06-code-analysis.md)).
+
+## 상태 관리
+
+각 페이지가 `useState`로 화면 상태를, `useRef`로 타이머·물리 객체·애니메이션 핸들을 갖습니다. 페이지 바깥에 남는 값은 다음 두 가지뿐입니다.
+
+| 저장소 | 키 | 용도 |
+|---|---|---|
+| localStorage | `jgb-theme` | 테마 |
+| localStorage | `jgb-memory-best-4` / `-6` / `-8` | 기억력 테스트 최고 기록 |
+
+핀볼은 설정 화면에서 플레이 화면으로 `location.state`를 통해 참가자를 넘깁니다.
+
+## 테마
+
+`html.dark` 클래스로 전환하고 색은 `src/index.css`의 CSS 변수가 정합니다. `tailwind.config.js`가 `slate-*`를 이 변수에 연결하므로 기존 클래스가 테마에 따라 자동으로 바뀝니다. 색 선택 규칙은 `CLAUDE.md`에 있습니다.
+
+다음 값은 서로 맞아야 합니다.
+
+- `index.html`의 저장 키와 `lib/theme.ts`의 `STORAGE_KEY`
+- `index.html`의 첫 페인트 배경색과 `index.css`의 `--s-950`
+
+## 연출 방식
+
+| 방식 | 사용처 |
+|---|---|
+| GSAP | 무기강화, 카드, 빙고, 1빠정하기, 타이밍캐치, `PixelDrift` |
+| planck-js | 주사위, 로또, 핀볼 |
+| Canvas | 로또, 핀볼, `Confetti` |
+| 자체 물리 + rAF | 돌려돌림판 |
+| CSS 키프레임 | `bounceIn`, `memoryTimeBar`, `scrollArrow` |
+| Web Audio | 타이머 비프음 |
+
+주사위와 로또는 고정 시간 간격으로 물리를 계산해 화면 주사율에 영향을 받지 않습니다. 새 물리 연출을 만들 때는 이 방식을 따르세요. 핀볼은 아직 프레임마다 한 스텝씩 계산합니다.

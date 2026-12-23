@@ -6,7 +6,6 @@ import trackImg from "../assets/track.webp";
 import rouiletteImg from "../assets/roulette.webp"; 
 import cardImg from "../assets/card.webp";  
 import lottoImg from "../assets/lotto.webp";
-import balanceImg from "../assets/balance.webp";
 import bingoImg from "../assets/bingo.webp";
 import quizImg from "../assets/quiz.webp";
 import to48Img from "../assets/1to48.webp";
@@ -38,37 +37,33 @@ export type GameMeta = {
 };
 
 // 배열 순서 = 홈 그리드 표시 순서 (좌→우, 그 다음 아래 행).
-// GameGrid 의 PAGE_SIZE = 16 이므로 16개마다 페이지가 넘어간다.
 // 아래 빈 줄 묶음은 4열 그리드의 한 행에 대응한다.
 export const GAME_LIST: GameMeta[] = [
-  // ─── Page 1 (16개) ───
   { id: "reflexes", name: "반사신경", path: "/games/reflexes", image: reflexesImg },
   { id: "str", name: "무기강화하기", path: "/games/str", image: swordImg },
   { id: "timing", name: "타이밍캐치", path: "/games/timing", image: timingImg },
   { id: "roulette", name: "돌려돌림판", path: "/games/roulette", image: rouiletteImg },
 
-  { id: "balance", name: "밸런스월드컵", path: "/games/balance", image: balanceImg },
   { id: "dice", name: "주사위굴리기", path: "/games/dice", image: diceImg },
   { id: "rock", name: "안내면진거", path: "/games/rock", image: rpsImg },
   { id: "lotto", name: "로또번호생성", path: "/games/lotto", image: lottoImg },
-
   { id: "bingo", name: "빙고", path: "/games/bingo", image: bingoImg },
+
   { id: "reading", name: "나도아나운서", path: "/games/reading", image: korlangImg },
   { id: "card", name: "카드뽑기", path: "/games/card", image: cardImg },
   { id: "catsudoku", name: "색상 스도쿠", path: "/games/catsudoku", emoji: "🐱" },
-
   { id: "speed", name: "1 to 48", path: "/games/speed", image: to48Img, imageSize: "large" },
+
   { id: "memory", name: "기억력테스트", path: "/games/memory", image: memoryImg },
   { id: "math", name: "암산의 달인", path: "/games/math", image: mathImg },
   { id: "liar", name: "라이어게임", path: "/games/liar", image: liarImg },
-
-  // ─── Page 2 (8개) ───
   { id: "namepick", name: "제비뽑기", path: "/games/namepick", image: swallowImg },
+
   { id: "order", name: "1빠정하기", path: "/games/order", image: trackImg },
   { id: "quiz", name: "퀴즈퀴즈", path: "/games/quiz", image: quizImg },
   { id: "ifelse", name: "만약에..", path: "/games/ifelse", image: ifelseImg },
-
   { id: "color", name: "스투룹테스트", path: "/games/color", image: colorImg },
+
   { id: "timer", name: "타이머", path: "/games/timer", image: timer },
   { id: "wisesay", name: "명언 모음집", path: "/games/wisesay", image: wisesayImg },
   { id: "sudoku", name: "스도쿠", path: "/games/sudoku", image: sudokuImg },
