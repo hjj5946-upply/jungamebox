@@ -215,7 +215,7 @@ export default function StrengthPage() {
   };
 
   return (
-    <GameLayout title="무기 강화하기">
+    <GameLayout title="무기강화하기">
       <div className="flex flex-col items-center gap-6 p-4 max-w-md mx-auto">
         
         {/* 골드 정보 리뉴얼 */}

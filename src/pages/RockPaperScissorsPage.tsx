@@ -79,7 +79,7 @@ export default function RockPaperScissorsPage() {
   };
 
   return (
-    <GameLayout title="가위바위보">
+    <GameLayout title="안내면진거">
       <div className="flex flex-col h-full">
         
         {/* 메인 화면 - 클릭 영역 */}

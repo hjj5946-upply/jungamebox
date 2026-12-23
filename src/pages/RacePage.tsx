@@ -183,7 +183,7 @@ export default function RacePage() {
         {step === "input-names" && (
           <div className="flex-1 flex flex-col gap-4 p-4 fade-in-element">
             <h2 className="text-strong text-xl font-bold text-center">참가자 이름을 입력하세요</h2>
-            <div className="flex-1 overflow-y-auto space-y-3 pr-2 custom-scrollbar">
+            <div className="flex-1 overflow-y-auto space-y-3 pr-2">
               {racers.map((racer, index) => (
                 <div key={racer.id} className="flex items-center gap-3 bg-slate-800/50 p-2 rounded-xl border border-slate-700">
                   <img src={racer.image} alt="racer icon" className="w-12 h-12 shrink-0 object-contain" />

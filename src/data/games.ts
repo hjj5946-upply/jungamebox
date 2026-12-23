@@ -6,7 +6,6 @@ import rouiletteImg from "../assets/roulette.webp";
 import cardImg from "../assets/card.webp";  
 import lottoImg from "../assets/lotto.webp";
 import bingoImg from "../assets/bingo.webp";
-import quizImg from "../assets/quiz.webp";
 import to48Img from "../assets/1to48.webp";
 import swordImg from "../assets/sword.webp";
 import timingImg from "../assets/timing.webp";
@@ -19,7 +18,6 @@ import colorImg from "../assets/color.webp";
 // import versusImg from "../assets/versus.webp";
 // import pinballImg from "../assets/pinball.webp";
 import reflexesImg from "../assets/reflexes.webp";
-import ifelseImg from "../assets/ifelse.webp";
 // import moleImg from "../assets/mole.webp";
 import mathImg from "../assets/math.webp";
 // import puzzleImg from "../assets/puzzle.webp";
@@ -36,6 +34,7 @@ export type GameMeta = {
 
 // 배열 순서 = 홈 그리드 표시 순서 (좌→우, 그 다음 아래 행).
 // 아래 빈 줄 묶음은 4열 그리드의 한 행에 대응한다.
+// ⚠️ 돌려돌림판(roulette)은 첫 행 네 번째 자리에 고정한다. 게임을 추가/삭제/이동해도 위치를 바꾸지 말 것.
 export const GAME_LIST: GameMeta[] = [
   { id: "reflexes", name: "반사신경", path: "/games/reflexes", image: reflexesImg },
   { id: "str", name: "무기강화하기", path: "/games/str", image: swordImg },
@@ -57,8 +56,6 @@ export const GAME_LIST: GameMeta[] = [
   { id: "namepick", name: "제비뽑기", path: "/games/namepick", image: swallowImg },
   { id: "order", name: "1빠정하기", path: "/games/order", image: trackImg },
 
-  { id: "quiz", name: "퀴즈퀴즈", path: "/games/quiz", image: quizImg },
-  { id: "ifelse", name: "만약에..", path: "/games/ifelse", image: ifelseImg },
   { id: "color", name: "스투룹테스트", path: "/games/color", image: colorImg },
   { id: "sudoku", name: "스도쿠", path: "/games/sudoku", image: sudokuImg },
 

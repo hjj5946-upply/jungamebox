@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import planck from "planck-js";
 import GameLayout from "../layouts/GameLayout";
+import { safeDestroy } from "../lib/physics";
 
 /*
  * 주사위 굴리기 — 테이블을 위에서 내려다보는 탑다운 시점.
@@ -190,15 +191,6 @@ function readUpFace(base: Quat): number {
     }
   }
   return best;
-}
-
-/* planck 의 destroyBody 는 body 가 이 world 소속인지 검사하지 않는다.
- * 다른 world 의 body 를 넘기면 없는 proxy 를 지우려 하다가
- * removeLeaf(undefined) 로 터지므로 소속을 직접 확인한다. */
-function safeDestroy(world: planck.World | null, body: planck.Body | null) {
-  if (!world || !body) return;
-  if (body.getWorld() !== world) return;
-  world.destroyBody(body);
 }
 
 /* ────────────── 주사위 런타임 상태 ──────────────
@@ -698,7 +690,7 @@ export default function DicePage() {
   const total = values.reduce((s, v) => s + v, 0);
 
   return (
-    <GameLayout title="주사위">
+    <GameLayout title="주사위굴리기">
       <div className="flex flex-col h-full">
         {/* 주사위 개수 조절 */}
         <div className="flex items-center justify-center gap-4 py-3">

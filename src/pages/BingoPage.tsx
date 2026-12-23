@@ -1,24 +1,51 @@
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, type MouseEvent } from "react";
 import GameLayout from "../layouts/GameLayout";
 import { gsap } from "gsap";
+import { shuffle } from "../lib/shuffle";
 
 type Cell = {
-  number: number | null;
   text: string;
   checked: boolean;
 };
 
 type Mode = "number" | "custom-input" | "custom-play";
 
+function createBoard(texts: string[]): Cell[][] {
+  return Array.from({ length: 5 }, (_, r) =>
+    Array.from({ length: 5 }, (_, c) => ({ text: texts[r * 5 + c], checked: false }))
+  );
+}
+
+const createNumberBoard = () =>
+  createBoard(shuffle(Array.from({ length: 25 }, (_, i) => String(i + 1))));
+
+const createEmptyBoard = () => createBoard(Array(25).fill(""));
+
+// 완성된 줄(가로 5, 세로 5, 대각선 2)을 칸 번호(행 * 5 + 열) 목록으로 반환한다
+const LINES: number[][] = [
+  ...[0, 1, 2, 3, 4].map((r) => [0, 1, 2, 3, 4].map((c) => r * 5 + c)),
+  ...[0, 1, 2, 3, 4].map((c) => [0, 1, 2, 3, 4].map((r) => r * 5 + c)),
+  [0, 6, 12, 18, 24],
+  [4, 8, 12, 16, 20],
+];
+
+function getCompletedLines(board: Cell[][]): number[][] {
+  const cells = board.flat();
+  return LINES.filter((line) => line.every((i) => cells[i].checked));
+}
+
 export default function BingoPage() {
   const [mode, setMode] = useState<Mode>("number");
-  const [board, setBoard] = useState<Cell[][]>([]);
-  const [bingoCount, setBingoCount] = useState(0);
-  const [completedLines, setCompletedLines] = useState<number[][]>([]);
-  
-  const scope = useRef(null); // GSAP 애니메이션 범위를 지정하기 위한 참조
+  const [board, setBoard] = useState<Cell[][]>(createNumberBoard);
+  // 새 판을 깔 때마다 올려서 등장 애니메이션을 다시 실행한다
+  const [dealId, setDealId] = useState(0);
 
-  // 1. 페이지 진입 시 빙고판 등장 애니메이션 (GSAP)
+  const completedLines = mode === "custom-input" ? [] : getCompletedLines(board);
+  const bingoCount = completedLines.length;
+
+  const scope = useRef<HTMLDivElement>(null); // GSAP 애니메이션 범위를 지정하기 위한 참조
+
+  // 1. 새 판이 깔릴 때 빙고판 등장 애니메이션 (GSAP)
   useLayoutEffect(() => {
     const ctx = gsap.context(() => {
       gsap.from(".bingo-cell", {
@@ -27,10 +54,11 @@ export default function BingoPage() {
         opacity: 0,
         stagger: 0.02,
         ease: "back.out(1.7)",
+        clearProps: "transform,opacity",
       });
     }, scope);
     return () => ctx.revert();
-  }, []);
+  }, [dealId, mode]);
 
   // 2. 빙고 카운트 상승 시 텍스트 통통 튀는 효과 (GSAP)
   useEffect(() => {
@@ -42,68 +70,31 @@ export default function BingoPage() {
     }
   }, [bingoCount]);
 
-  useEffect(() => {
-    initializeNumberBoard();
-  }, []);
-
-  useEffect(() => {
-    if (mode !== "custom-input") {
-      checkBingo();
-    }
-  }, [board, mode]);
-
   const initializeNumberBoard = () => {
-    const numbers = Array.from({ length: 25 }, (_, i) => i + 1);
-    const shuffled = numbers.sort(() => Math.random() - 0.5);
-
-    const newBoard: Cell[][] = [];
-    for (let i = 0; i < 5; i++) {
-      const row: Cell[] = [];
-      for (let j = 0; j < 5; j++) {
-        const index = i * 5 + j;
-        row.push({
-          number: shuffled[index],
-          text: String(shuffled[index]),
-          checked: false,
-        });
-      }
-      newBoard.push(row);
-    }
-    setBoard(newBoard);
-    setBingoCount(0);
-    setCompletedLines([]);
+    setBoard(createNumberBoard());
+    setDealId((prev) => prev + 1);
     setMode("number");
   };
 
   const initializeCustomBoard = () => {
-    const newBoard: Cell[][] = [];
-    for (let i = 0; i < 5; i++) {
-      const row: Cell[] = [];
-      for (let j = 0; j < 5; j++) {
-        row.push({
-          number: null,
-          text: "",
-          checked: false,
-        });
-      }
-      newBoard.push(row);
-    }
-    setBoard(newBoard);
-    setBingoCount(0);
-    setCompletedLines([]);
+    setBoard(createEmptyBoard());
+    setDealId((prev) => prev + 1);
     setMode("custom-input");
+  };
+
+  const updateCell = (row: number, col: number, patch: Partial<Cell>) => {
+    setBoard((prev) =>
+      prev.map((cells, r) =>
+        r === row ? cells.map((cell, c) => (c === col ? { ...cell, ...patch } : cell)) : cells
+      )
+    );
   };
 
   const handleCustomTextChange = (row: number, col: number, value: string) => {
     if (value.length > 8) return;
     const filtered = value.replace(/[^a-zA-Z0-9ㄱ-ㅎㅏ-ㅣ가-힣\s]/g, "");
     
-    const newBoard = [...board];
-    newBoard[row][col] = {
-      ...newBoard[row][col],
-      text: filtered,
-    };
-    setBoard(newBoard);
+    updateCell(row, col, { text: filtered });
   };
 
   const startCustomGame = () => {
@@ -122,56 +113,20 @@ export default function BingoPage() {
     setMode("custom-play");
   };
 
-  const handleCellClick = (row: number, col: number) => {
-    if (mode === "custom-input") return;
-    
-    const newBoard = [...board];
-    newBoard[row][col] = {
-      ...newBoard[row][col],
-      checked: !newBoard[row][col].checked,
-    };
-    setBoard(newBoard);
+  const handleCellClick = (e: MouseEvent<HTMLButtonElement>, row: number, col: number) => {
+    const checked = !board[row][col].checked;
+    updateCell(row, col, { checked });
 
-    // 클릭 시 해당 셀만 살짝 커지는 효과 추가 (GSAP)
-    gsap.fromTo(`#cell-${row}-${col}`, 
-      { scale: 0.9 }, 
-      { scale: 0.95, duration: 0.2, ease: "power1.out" }
+    // 클릭한 칸만 살짝 눌렸다 돌아오는 효과 (GSAP)
+    // 끝나면 인라인 transform 을 지워 체크 상태의 크기(scale-95) 클래스가 적용되게 한다
+    gsap.fromTo(e.currentTarget,
+      { scale: 0.85 },
+      { scale: checked ? 0.95 : 1, duration: 0.2, ease: "power1.out", overwrite: "auto", clearProps: "transform" }
     );
   };
 
-  const checkBingo = () => {
-    if (board.length === 0) return;
-    const lines: number[][] = [];
-
-    for (let i = 0; i < 5; i++) {
-      if (board[i].every((cell) => cell.checked)) {
-        lines.push([i, 0, i, 1, i, 2, i, 3, i, 4]);
-      }
-    }
-    for (let j = 0; j < 5; j++) {
-      if (board.every((row) => row[j].checked)) {
-        lines.push([0, j, 1, j, 2, j, 3, j, 4, j]);
-      }
-    }
-    if (board.every((row, i) => row[i].checked)) {
-      lines.push([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
-    }
-    if (board.every((row, i) => row[4 - i].checked)) {
-      lines.push([0, 4, 1, 3, 2, 2, 3, 1, 4, 0]);
-    }
-
-    setCompletedLines(lines);
-    setBingoCount(lines.length);
-  };
-
-  const isInCompletedLine = (row: number, col: number) => {
-    return completedLines.some((line) => {
-      for (let i = 0; i < line.length; i += 2) {
-        if (line[i] === row && line[i + 1] === col) return true;
-      }
-      return false;
-    });
-  };
+  const isInCompletedLine = (row: number, col: number) =>
+    completedLines.some((line) => line.includes(row * 5 + col));
 
   return (
     <GameLayout title="빙고">
@@ -179,13 +134,13 @@ export default function BingoPage() {
         {/* 빙고 카운트 */}
         {mode !== "custom-input" && (
           <div className="text-center">
-            <div className="bingo-count-display text-strong text-5xl font-bold mb-2">
+            <div className="bingo-count-display text-strong text-4xl font-bold mb-2 whitespace-nowrap">
               {bingoCount > 0 && <span className="inline-block mr-2">🎉</span>}
               {bingoCount} BINGO
               {bingoCount > 0 && <span className="inline-block ml-2">🎉</span>}
             </div>
             {bingoCount >= 5 && (
-              <div className="text-yellow-400 text-xl font-bold animate-pulse">
+              <div className="text-amber-500 text-xl font-bold animate-pulse">
                 🏆 5빙고 달성! 🏆
               </div>
             )}
@@ -224,14 +179,13 @@ export default function BingoPage() {
                 return (
                   <button
                     key={cellId}
-                    id={cellId}
-                    onClick={() => handleCellClick(rowIndex, colIndex)}
-                    className={`bingo-cell aspect-square rounded-lg font-bold transition-all flex items-center justify-center ${
+                    onClick={(e) => handleCellClick(e, rowIndex, colIndex)}
+                    className={`bingo-cell aspect-square rounded-lg font-bold transition-colors flex items-center justify-center ${
                       cell.checked
                         ? isCompleted
                           ? "bg-gradient-to-br from-purple-600 to-pink-600 text-white scale-95 shadow-[0_0_15px_rgba(168,85,247,0.5)]"
                           : "bg-blue-600 text-white scale-95"
-                        : "bg-slate-700 text-white hover:bg-slate-600 hover:scale-105"
+                        : "bg-slate-700 text-strong hover:bg-slate-600"
                     } ${mode === "number" ? "text-xl" : "text-[10px]"}`}
                   >
                     {cell.checked ? (

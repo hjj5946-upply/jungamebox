@@ -2,8 +2,8 @@
  * 랭킹용 닉네임 검증 — 반사신경·1 to 48 이 함께 쓴다.
  *
  * 이 검증은 브라우저에서만 돌기 때문에 콘솔에서 RPC 를 직접 호출하면 우회된다.
- * 그래서 DB 쪽 저장 함수(submit_reflex_score / submit_speed_score)에도
- * 같은 규칙이 들어가 있어야 한다. 규칙을 바꾸면 양쪽을 함께 고칠 것.
+ * 비속어는 여기서만 막기로 했다. 길이·글자 종류는 DB 쪽 저장 함수
+ * (submit_reflex_score / submit_speed_score)와 맞아야 하므로 바꾸면 함께 고칠 것.
  */
 
 export const NICKNAME_MAX = 10;

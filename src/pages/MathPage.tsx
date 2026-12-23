@@ -164,7 +164,7 @@ export default function MathPage() {
   };
 
   return (
-    <GameLayout title="암산의달인">
+    <GameLayout title="암산의 달인">
       <div className="flex flex-col gap-3">
         {/* 남은 시간 강조 표시 */}
         <div className="flex items-center justify-center">

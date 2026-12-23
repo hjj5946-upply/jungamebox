@@ -9,6 +9,7 @@ export type ReflexRank = {
 
 // 기록 저장: 상위 10개 관리하는 DB 함수 호출
 export async function recordReflexScore(latencyMs: number, nickname: string) {
+    if (!supabase) return;
     const { error } = await supabase.rpc("submit_reflex_score", {
       p_latency: latencyMs,
       p_nickname: nickname,
@@ -20,6 +21,7 @@ export async function recordReflexScore(latencyMs: number, nickname: string) {
 
 // 랭킹 조회: 가장 빠른 10개
 export async function fetchReflexLeaderboard(): Promise<ReflexRank[]> {
+  if (!supabase) return [];
   const { data, error } = await supabase
     .from("reflex_scores")
     .select("id, latency_ms, nickname, created_at")

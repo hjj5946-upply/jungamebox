@@ -24,10 +24,12 @@ src/
   components/                  공용 컴포넌트
     PixelDrift.tsx             배경 픽셀 장식
     Logo.tsx, LogoMark.tsx     mainlogo.svg에서 만든 인라인 SVG
-    *LeaderboardPanel.tsx      랭킹 패널 2종
+    LeaderboardPanel.tsx       랭킹 패널 공용. Reflex/Speed 패널이 사용
+    Notice.tsx                 안내 화면(없는 주소, 오류)
+    ErrorBoundary.tsx          화면 오류 처리
     pinball/PinballCanvas.tsx  핀볼 물리와 그리기
   data/                        게임 목록, 문항, 단어 등
-  lib/                         Supabase, 닉네임 검증, 테마, 이벤트 시각, 셔플
+  lib/                         Supabase, 닉네임 검증, 테마, 이벤트 시각, 셔플, 진동, 물리
   assets/                      import해서 쓰는 이미지
 supabase/speed_scores.sql      1 to 48 랭킹 스키마
 ```
@@ -41,16 +43,17 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 | 사용처 | 홈, 이용약관 | 게임 전체 |
 | 높이 | `h-full` | `h-full` |
 | 상단 | `TopBar`(로고, 테마 전환) | 홈으로 가는 뒤로가기, 제목 |
-| 하단 | 카카오페이 후원, `BottomBar` | 없음 |
+| 하단 | `BottomBar`. 카카오페이 후원은 `SHOW_DONATION`으로 숨김 | 없음 |
 | 스크롤 | 본문만. 스크롤바 대신 `ScrollHint` 표시 | `main` 영역 |
 
 레이아웃에는 배경색이 없습니다. `#app-shell`의 바탕색과 `PixelDriftBackdrop`이 비쳐 보이게 하기 위해서입니다.
 
 ## 라우팅
 
-- 라우트는 모두 `src/App.tsx`에 정적으로 등록합니다.
+- 라우트는 모두 `src/App.tsx`에 등록합니다. 홈과 안내 화면을 뺀 페이지는 `lazy`로 불러와 들어갈 때 내려받습니다.
 - `BrowserRouter`를 쓰므로 주소에 `#`이 없습니다. GitHub Pages에서 직접 진입했을 때의 404는 `404.html` 사본으로 처리합니다([05](05-build-deploy.md)).
-- 일치하는 경로가 없을 때 보여줄 화면(`path="*"`)이 없습니다([06의 M-6](06-code-analysis.md)).
+- 일치하는 경로가 없으면 `NotFoundPage`를 보여줍니다.
+- `ErrorBoundary`가 라우트 전체를 감쌉니다. 화면에서 오류가 나면 안내 화면을 보여주고, 다른 주소로 이동하면 풀립니다.
 
 ## 상태 관리
 

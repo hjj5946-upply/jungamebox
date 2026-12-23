@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import planck from "planck-js";
 import GameLayout from "../layouts/GameLayout";
+import { safeDestroy } from "../lib/physics";
 
 /*
  * 로또번호생성 — 실제 추첨기 연출.
@@ -157,14 +158,6 @@ type Session = {
   landed: number[]; // 트레이에 앉은 번호 (순서대로)
   flying: FlyingBall[];
 };
-
-/* planck 의 destroyBody 는 body 가 이 world 소속인지 검사하지 않는다.
- * 다른 world 의 body 를 넘기면 broadphase 가 깨지므로 직접 확인한다. */
-function safeDestroy(world: planck.World | null, body: planck.Body | null) {
-  if (!world || !body) return;
-  if (body.getWorld() !== world) return;
-  world.destroyBody(body);
-}
 
 export default function LottoPage() {
   const [gameCount, setGameCount] = useState(1);

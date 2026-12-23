@@ -36,7 +36,7 @@ export default function Terms() {
                        text-slate-100 underline decoration-slate-500 underline-offset-2
                        transition-colors hover:bg-slate-700 hover:decoration-slate-300
                        focus:outline-none focus:ring-2 focus:ring-slate-500"
-            href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("[J GameBox] 문의")}`}
+            href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("[JJang Games] 문의")}`}
           >
             ✉️ {CONTACT_EMAIL}
           </a>

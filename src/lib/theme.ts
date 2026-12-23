@@ -14,16 +14,6 @@ export type Theme = "light" | "dark";
 
 export const STORAGE_KEY = "jgb-theme";
 
-function readStored(): Theme | null {
-  try {
-    const v = localStorage.getItem(STORAGE_KEY);
-    return v === "dark" || v === "light" ? v : null;
-  } catch {
-    // 시크릿 모드 등에서 localStorage 접근이 막힐 수 있다.
-    return null;
-  }
-}
-
 export function applyTheme(theme: Theme) {
   const root = document.documentElement;
   root.classList.toggle("dark", theme === "dark");
@@ -53,9 +43,4 @@ export function useTheme() {
   }, []);
 
   return { theme, toggle };
-}
-
-// 초기 테마 결정 로직(인라인 스크립트와 동일). 필요 시 재사용.
-export function resolveInitialTheme(): Theme {
-  return readStored() ?? "dark";
 }

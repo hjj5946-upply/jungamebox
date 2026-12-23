@@ -12,7 +12,7 @@
     <priority>1.0</priority>
   </url>
 
-  <!-- 게임 20종 (GAME_LIST 순서) -->
+  <!-- 게임 18종 (GAME_LIST 순서) -->
   <url>
     <loc>https://jun-gamebox.com/games/reflexes</loc>
     <priority>0.8</priority>
@@ -75,14 +75,6 @@
   </url>
   <url>
     <loc>https://jun-gamebox.com/games/order</loc>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://jun-gamebox.com/games/quiz</loc>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://jun-gamebox.com/games/ifelse</loc>
     <priority>0.8</priority>
   </url>
   <url>

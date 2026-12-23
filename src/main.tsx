@@ -62,7 +62,7 @@ function bootstrap() {
   const rootEl = document.getElementById("root");
   if (!rootEl) {
     // root가 없으면 렌더 불가. 원인 파악용 로그만 남김.
-    console.error("[J GameBox] #root element not found.");
+    console.error("[JJang Games] #root element not found.");
     return;
   }
 

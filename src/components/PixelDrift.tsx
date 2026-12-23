@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
 import { gsap } from "gsap";
 
 /**
@@ -131,7 +131,25 @@ function useDriftAnimation(rootRef: RefObject<HTMLDivElement | null>, pixels: Pi
   }, [rootRef, pixels]);
 }
 
+// 본체(max-w-md 448px)보다 넓은 화면에만 양옆 여백이 있다
+const GUTTER_QUERY = "(min-width: 449px)";
+
+function subscribeGutter(onChange: () => void) {
+  const mq = window.matchMedia(GUTTER_QUERY);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+}
+
+/** 여백이 없는 화면에서는 보이지 않는 픽셀을 움직이지 않도록 아예 만들지 않는다. */
 export default function PixelDrift() {
+  const hasGutter = useSyncExternalStore(
+    subscribeGutter,
+    () => window.matchMedia(GUTTER_QUERY).matches
+  );
+  return hasGutter ? <GutterDrift /> : null;
+}
+
+function GutterDrift() {
   const rootRef = useRef<HTMLDivElement>(null);
 
   // 마운트 시 한 번만 생성 (리렌더로 위치가 튀지 않게)

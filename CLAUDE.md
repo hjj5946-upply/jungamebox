@@ -2,7 +2,7 @@
 
 이 저장소에서 작업할 때 지켜야 할 규칙입니다. 소개는 `README.md`, 상세 설명은 `docs/`에 있습니다.
 
-**J GameBox** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 20종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 2종에만 씁니다.
+**JJang Games** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 18종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 2종에만 씁니다.
 
 | 필요한 정보 | 문서 |
 |---|---|
@@ -33,7 +33,7 @@ npm run preview  # 빌드 결과 실행
 
 - 개발 환경은 Windows / PowerShell입니다.
 - 테스트 프레임워크가 없습니다. 코드를 고치면 **최소 `npm run build`를 통과**시키고 바뀐 화면을 직접 확인합니다.
-- 린트에는 기존 오류 3건, 경고 5건이 있습니다(2026-12-23). 새로 늘리지 않습니다.
+- 린트에는 기존 오류 3건, 경고 3건이 있습니다(2026-12-23). 새로 늘리지 않습니다.
 - 화면을 고치면 다크·라이트 테마와 320px 폭을 확인합니다.
 
 ## 구조 규칙
@@ -47,7 +47,7 @@ npm run preview  # 빌드 결과 실행
 
 - 페이지에서 직접 호출하지 않고 `src/lib/reflex.ts`, `speedrun.ts`를 거칩니다.
 - **DB 실패가 게임을 막으면 안 됩니다.** `console.error`를 남기고 빈 값을 반환합니다.
-- 닉네임 규칙은 `src/lib/nickname.ts`에 있습니다. 클라이언트 검증은 우회할 수 있으므로 DB 함수도 함께 고칩니다.
+- 닉네임 규칙은 `src/lib/nickname.ts`에 있습니다. 비속어는 화면에서만 막기로 정했습니다(2026-12-23). 길이나 글자 종류를 바꾸면 DB 함수도 함께 고칩니다.
 
 ## TypeScript
 
@@ -66,6 +66,7 @@ npm run preview  # 빌드 결과 실행
 - 타이머 콜백에서 오래된 state를 쓰지 않습니다. 최신 값은 ref나 함수형 갱신으로 읽습니다.
 - state 갱신 함수 안에서 `alert`, 다른 `setState`, 타이머 시작 같은 부수 효과를 실행하지 않습니다.
 - 셔플은 `src/lib/shuffle.ts`의 `shuffle`을 씁니다. `sort(() => Math.random() - 0.5)`는 결과가 치우칩니다.
+- 진동은 `src/lib/vibrate.ts`, planck body 제거는 `src/lib/physics.ts`의 `safeDestroy`를 씁니다.
 - 경과 시간은 호출 횟수가 아니라 `performance.now()`의 차이로 계산합니다.
 - 물리는 고정 시간 간격으로 계산합니다(`DicePage`, `LottoPage` 참고).
 - GSAP은 대상 요소가 그려진 뒤 `useLayoutEffect`에서 실행합니다.
@@ -119,9 +120,9 @@ npm run preview  # 빌드 결과 실행
 ### 게임 추가
 
 1. `src/pages/NewGamePage.tsx`: `GameLayout`으로 감싼 화면
-2. `src/App.tsx`: import와 `<Route>`
+2. `src/App.tsx`: `lazy` import와 `<Route>`
 3. `src/assets/new.webp`: 타일 이미지
-4. `src/data/games.ts`: `GAME_LIST` 항목. 배열 순서가 홈 표시 순서이며 한 줄에 4개
+4. `src/data/games.ts`: `GAME_LIST` 항목. 배열 순서가 홈 표시 순서이며 한 줄에 4개. **돌려돌림판은 첫 줄 네 번째 자리에 고정**하고, 게임을 추가·삭제·이동해도 위치를 바꾸지 않음
 5. `public/sitemap.xml`: `https://jun-gamebox.com/games/new`(`#` 없음)
 6. `docs/03-games.md`와 `README.md`: 게임 목록과 개수
 
@@ -131,14 +132,12 @@ npm run preview  # 빌드 결과 실행
 
 | 대상 | 파일 |
 |---|---|
-| 퀴즈 | `quizData.ts` (난이도별 최소 10문제) |
 | 라이어 단어 | `liarData.ts` |
 | 발음 문장 | `phrases.ts` |
-| 만약에 질문 | `ifelseQuestions.ts` |
 
 ### 숨긴 게임 노출
 
-`pinball`과 `ladder`는 구현되어 있지만 알려진 버그가 있습니다(M-12, M-13). 고친 뒤 `games.ts`의 import와 항목 주석을 함께 풀고 `sitemap.xml`에 추가합니다. `liar`는 버그 없이 잠시 숨긴 상태라 바로 노출할 수 있습니다(2026-12-23). `telepathy`, `mole`, `puzzle`, `versus`는 이미지만 있으므로 노출하지 않습니다.
+`pinball`과 `ladder`는 **전면 개편 예정이라 보류** 중입니다(2026-12-23). 사용자가 요청하기 전에는 고치거나 노출하지 않습니다. 노출할 때는 `games.ts`의 import와 항목 주석을 함께 풀고 `sitemap.xml`에 추가합니다. `liar`는 버그 없이 잠시 숨긴 상태라 바로 노출할 수 있습니다(2026-12-23). `telepathy`, `mole`, `puzzle`, `versus`는 이미지만 있으므로 노출하지 않습니다.
 
 ## 주의할 파일
 

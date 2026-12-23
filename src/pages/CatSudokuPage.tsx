@@ -4,6 +4,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { Cat, Lightbulb, RotateCcw, Shuffle, X } from "lucide-react";
 import GameLayout from "../layouts/GameLayout";
 import Confetti from "../components/Confetti";
+import { vibrate } from "../lib/vibrate";
 import catImg1 from "../assets/cat_1.webp";
 import catImg2 from "../assets/cat_2.webp";
 
@@ -76,16 +77,6 @@ const WRONG_FLASH_MS = 700;
 
 /** 기회를 다 쓴 뒤 새 판으로 넘어가기까지 두는 시간(ms). 무슨 일이 났는지 보여 줄 틈. */
 const FAIL_DELAY_MS = 1300;
-
-/** 칸을 누르는 순간 짧게 진동. 지원하지 않는 기기(iOS 사파리 등)에서는 무시된다. */
-function buzz(pattern: number | number[]) {
-  if (typeof navigator === "undefined" || !("vibrate" in navigator)) return;
-  try {
-    navigator.vibrate(pattern);
-  } catch {
-    // 사용자 제스처 없이 호출되면 막는 브라우저가 있다 → 무시
-  }
-}
 
 /** 마지막 탭 기록 (두 번 탭 판정용) */
 type TapMemo = { idx: number; at: number };
@@ -218,7 +209,8 @@ function hueGap(a: Swatch, b: Swatch): number {
 
 const SOLUTION_CAP = 400; // 해 세기 상한(그 이상은 셀 필요가 없다)
 const REFINE_STEPS = 3000; // 한 판당 국소 탐색 횟수
-const YIELD_INTERVAL = 250; // 몇 스텝마다 브라우저에 제어를 넘길지
+// 판을 만드는 동안 이 시간(ms)마다 브라우저에 차례를 넘긴다 → 로딩 표시와 뒤로가기가 멈추지 않는다
+const YIELD_AFTER_MS = 12;
 
 function shuffled<T>(arr: T[]): T[] {
   const a = [...arr];
@@ -682,7 +674,16 @@ async function generatePuzzle(
   size: number,
   isCancelled: () => boolean
 ): Promise<Puzzle | null> {
+  // 단계마다 걸리는 시간이 크게 달라서 횟수가 아니라 흐른 시간으로 판단한다
+  let sliceStart = performance.now();
+  const breathe = async () => {
+    if (performance.now() - sliceStart < YIELD_AFTER_MS) return;
+    await yieldToBrowser();
+    sliceStart = performance.now();
+  };
+
   while (!isCancelled()) {
+    await breathe();
     const solution = randomSolution(size);
     if (!solution) return null;
     const region = growRegions(size, solution);
@@ -696,6 +697,10 @@ async function generatePuzzle(
     let score = countSolutions(size, region, SOLUTION_CAP);
 
     for (let step = 0; step < REFINE_STEPS; step += 1) {
+      // 아래에 continue 가 많으므로 반드시 맨 앞에서 검사한다
+      await breathe();
+      if (isCancelled()) return null;
+
       if (score === 1 && solvableByLogic(size, region)) {
         return { size, region, solution, colors: pickRegionColors(size) };
       }
@@ -731,14 +736,8 @@ async function generatePuzzle(
       } else {
         region[idx] = from;
       }
-
-      if (step % YIELD_INTERVAL === YIELD_INTERVAL - 1) {
-        await yieldToBrowser();
-        if (isCancelled()) return null;
-      }
     }
-
-    await yieldToBrowser(); // 이 판은 실패 → 처음부터 다시
+    // 여기까지 오면 이 판은 실패 → 처음부터 다시
   }
   return null;
 }
@@ -987,7 +986,7 @@ export default function CatSudokuPage() {
     const isCorrect = puzzle.solution[Math.floor(idx / n)] === idx % n;
 
     if (isCorrect) {
-      buzz(35); // 고양이로 바뀌는 순간 짧게
+      vibrate(35); // 고양이로 바뀌는 순간 짧게
       setMarks((prev) => {
         const next = [...prev];
         next[idx] = 2;
@@ -1021,7 +1020,7 @@ export default function CatSudokuPage() {
     next[idx] = mode === "paint" ? 1 : 0;
     marksRef.current = next; // 다음 pointermove 가 이 값을 보게 한다
     setMarks(next);
-    buzz(8); // 한 칸씩 지나가는 감각. 탭(12)보다 약하게
+    vibrate(8); // 한 칸씩 지나가는 감각. 탭(12)보다 약하게
   };
 
   /** 좌표 아래에 있는 칸 번호. 손가락이 옮겨간 칸을 찾는 용도. */
@@ -1091,7 +1090,7 @@ export default function CatSudokuPage() {
     }
 
     // 한 번 탭 = X 켜기/끄기
-    buzz(12); // 고양이(35)보다 약하게 — 표시만 바뀐다는 감각
+    vibrate(12); // 고양이(35)보다 약하게 — 표시만 바뀐다는 감각
     lastTapRef.current = { idx, at: now };
     setMarks((prev) => {
       const next = [...prev];
@@ -1108,7 +1107,7 @@ export default function CatSudokuPage() {
       .filter((i) => marks[i] !== 2);
     if (!remaining.length) return;
     const pick = remaining[Math.floor(Math.random() * remaining.length)];
-    buzz(35);
+    vibrate(35);
     setMarks((prev) => {
       const next = [...prev];
       next[pick] = 2;

@@ -111,7 +111,7 @@ export default function ColorPage() {
   const canAnswer = phase === "playing" && question !== null && lastResult === null;
 
   return (
-    <GameLayout title="색깔맞추기">
+    <GameLayout title="스투룹테스트">
       <div className="flex flex-col gap-3">
         {/* 상단 통계 */}
         <div className="flex items-center justify-between text-[12px] text-slate-300">

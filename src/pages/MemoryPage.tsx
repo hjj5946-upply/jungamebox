@@ -1,13 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import GameLayout from "../layouts/GameLayout";
 import Confetti from "../components/Confetti";
-
-/** 진동 유틸 */
-const vibrate = (pattern: number | number[]) => {
-  if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-    navigator.vibrate(pattern);
-  }
-};
+import { vibrate } from "../lib/vibrate";
 
 type Phase = "idle" | "showing" | "input" | "fail" | "clear";
 type Pad = number; // 4/6/8 대응
@@ -249,7 +243,7 @@ export default function MemoryPage() {
     padCount === 4 ? "grid-cols-2" : padCount === 6 ? "grid-cols-3" : "grid-cols-4";
 
   return (
-    <GameLayout title="기억력 테스트">
+    <GameLayout title="기억력테스트">
       <div className="flex flex-col items-center gap-3">
         {/* 상단: 라운드 · 길이 · 최고 기록 / 패드 수 */}
         <div className="flex w-full max-w-md items-center justify-between">

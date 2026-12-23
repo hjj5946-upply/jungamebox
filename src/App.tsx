@@ -1,33 +1,34 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import PixelDrift, { PixelDriftBackdrop } from "./components/PixelDrift";
+import ErrorBoundary from "./components/ErrorBoundary";
 import HomePage from "./pages/HomePage";
-import DicePage from "./pages/DicePage";
-import RockPaperScissorsPage from "./pages/RockPaperScissorsPage";
-import NamePickerPage from "./pages/NamePickerPage";
-import RacePage from "./pages/RacePage";
-import RoulettePage from "./pages/RoulettePage";
-import CardPage from "./pages/CardPage";
-import LottoPage from "./pages/LottoPage";
-import NumberGamePage from "./pages/NumberGamePage";
-import BingoPage from "./pages/BingoPage";
-import TimingPage from "./pages/TimingPage";
-import StrengthPage from "./pages/StrengthPage";
-import QuizPage from "./pages/QuizPage";
-import ReadingPage from "./pages/ReadingPage";
-import Terms from "./pages/Terms";
-import IfElsePage from "./pages/IfElsePage";
-import LiarPage from "./pages/LiarPage";
-import ReflexPage from "./pages/ReflexPage";
-import MemoryPage from "./pages/MemoryPage";
-import ColorPage from "./pages/ColorPage";
-import MathPage from "./pages/MathPage";
-import PinballPage from "./pages/PinballPage";
-import PinballPlayPage from "./pages/PinballPlayPage";
-import SudokuPage from "./pages/SudokuPage";
-import LadderPage from "./pages/LadderPage";
-import CatSudokuPage from "./pages/CatSudokuPage";
+import NotFoundPage from "./pages/NotFoundPage";
 
-import "./index.css";
+// 게임은 들어갈 때 내려받는다(첫 접속을 가볍게). 홈과 안내 화면만 처음부터 포함한다.
+const DicePage = lazy(() => import("./pages/DicePage"));
+const RockPaperScissorsPage = lazy(() => import("./pages/RockPaperScissorsPage"));
+const NamePickerPage = lazy(() => import("./pages/NamePickerPage"));
+const RacePage = lazy(() => import("./pages/RacePage"));
+const RoulettePage = lazy(() => import("./pages/RoulettePage"));
+const CardPage = lazy(() => import("./pages/CardPage"));
+const LottoPage = lazy(() => import("./pages/LottoPage"));
+const NumberGamePage = lazy(() => import("./pages/NumberGamePage"));
+const BingoPage = lazy(() => import("./pages/BingoPage"));
+const TimingPage = lazy(() => import("./pages/TimingPage"));
+const StrengthPage = lazy(() => import("./pages/StrengthPage"));
+const ReadingPage = lazy(() => import("./pages/ReadingPage"));
+const Terms = lazy(() => import("./pages/Terms"));
+const LiarPage = lazy(() => import("./pages/LiarPage"));
+const ReflexPage = lazy(() => import("./pages/ReflexPage"));
+const MemoryPage = lazy(() => import("./pages/MemoryPage"));
+const ColorPage = lazy(() => import("./pages/ColorPage"));
+const MathPage = lazy(() => import("./pages/MathPage"));
+const PinballPage = lazy(() => import("./pages/PinballPage"));
+const PinballPlayPage = lazy(() => import("./pages/PinballPlayPage"));
+const SudokuPage = lazy(() => import("./pages/SudokuPage"));
+const LadderPage = lazy(() => import("./pages/LadderPage"));
+const CatSudokuPage = lazy(() => import("./pages/CatSudokuPage"));
 
 export default function App() {
   return (
@@ -52,35 +53,41 @@ export default function App() {
         {/* relative z-10: 위 배경 장식보다 항상 앞에 오도록 */}
         <div className="relative z-10 h-full">
           <BrowserRouter>
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/games/dice" element={<DicePage />} />
-              <Route path="/games/rock" element={<RockPaperScissorsPage />} />
-              <Route path="/games/namepick" element={<NamePickerPage />} />
-              <Route path="/games/order" element={<RacePage />} />
-              <Route path="/games/roulette" element={<RoulettePage />} />
-              <Route path="/games/card" element={<CardPage />} />
-              <Route path="/games/lotto" element={<LottoPage />} />
-              <Route path="/games/speed" element={<NumberGamePage />} />
-              <Route path="/games/bingo" element={<BingoPage />} />
-              <Route path="/games/timing" element={<TimingPage />} />
-              <Route path="/games/str" element={<StrengthPage />} />
-              <Route path="/games/quiz" element={<QuizPage />} />
-              <Route path="/games/reading" element={<ReadingPage />} />
-              <Route path="/games/ifelse" element={<IfElsePage />} />
-              <Route path="/games/liar" element={<LiarPage />} />
-              <Route path="/games/reflexes" element={<ReflexPage />} />
-              <Route path="/games/memory" element={<MemoryPage />} />
-              <Route path="/games/color" element={<ColorPage />} />
-              <Route path="/games/math" element={<MathPage />} />
-              <Route path="/games/pinball" element={<PinballPage />} />
-              <Route path="/games/pinball/play" element={<PinballPlayPage />} />
-              <Route path="/games/sudoku" element={<SudokuPage />} />
-              <Route path="/games/ladder" element={<LadderPage />} />
-              <Route path="/games/catsudoku" element={<CatSudokuPage />} />
+            {/* ErrorBoundary 바깥에 두어야 화면을 옮길 때 다음 게임이 준비될 때까지 이전 화면이 유지된다 */}
+            <Suspense fallback={<p className="pt-24 text-center text-sm text-slate-400">불러오는 중…</p>}>
+              <ErrorBoundary>
+                <Routes>
+                  <Route path="/" element={<HomePage />} />
+                  <Route path="/games/dice" element={<DicePage />} />
+                  <Route path="/games/rock" element={<RockPaperScissorsPage />} />
+                  <Route path="/games/namepick" element={<NamePickerPage />} />
+                  <Route path="/games/order" element={<RacePage />} />
+                  <Route path="/games/roulette" element={<RoulettePage />} />
+                  <Route path="/games/card" element={<CardPage />} />
+                  <Route path="/games/lotto" element={<LottoPage />} />
+                  <Route path="/games/speed" element={<NumberGamePage />} />
+                  <Route path="/games/bingo" element={<BingoPage />} />
+                  <Route path="/games/timing" element={<TimingPage />} />
+                  <Route path="/games/str" element={<StrengthPage />} />
+                  <Route path="/games/reading" element={<ReadingPage />} />
+                  <Route path="/games/liar" element={<LiarPage />} />
+                  <Route path="/games/reflexes" element={<ReflexPage />} />
+                  <Route path="/games/memory" element={<MemoryPage />} />
+                  <Route path="/games/color" element={<ColorPage />} />
+                  <Route path="/games/math" element={<MathPage />} />
+                  <Route path="/games/pinball" element={<PinballPage />} />
+                  <Route path="/games/pinball/play" element={<PinballPlayPage />} />
+                  <Route path="/games/sudoku" element={<SudokuPage />} />
+                  <Route path="/games/ladder" element={<LadderPage />} />
+                  <Route path="/games/catsudoku" element={<CatSudokuPage />} />
 
-              <Route path="/terms" element={<Terms />} />
-            </Routes>
+                  <Route path="/terms" element={<Terms />} />
+
+                  {/* 없는 주소 */}
+                  <Route path="*" element={<NotFoundPage />} />
+                </Routes>
+              </ErrorBoundary>
+            </Suspense>
           </BrowserRouter>
         </div>
       </div>

@@ -6,6 +6,9 @@ import ScrollHint from "../components/ScrollHint";
 import kakaoImg from "../assets/btn_send_small.webp";
 // import githubImg from "../assets/github.webp";
 
+// 후원 버튼을 잠시 숨긴다(2026-12-23). 다시 보이려면 true 로 바꾼다.
+const SHOW_DONATION = false;
+
 type Props = { children: ReactNode };
 
 export default function MainLayout({ children }: Props) {
@@ -34,6 +37,7 @@ export default function MainLayout({ children }: Props) {
       </main>
 
       {/* shrink-0: 콘텐츠 영역만 늘고 이 영역은 고정 높이를 유지해야 한다 */}
+      {SHOW_DONATION && (
       <section className="mx-auto w-full max-w-6xl shrink-0 px-4">
         {/* 도네이션 버튼 */}
         <div className="flex flex-col items-end gap-2 mb-2">
@@ -102,6 +106,7 @@ export default function MainLayout({ children }: Props) {
         {/* 오락/교육 목적 고지 문구는 이용약관(pages/Terms.tsx)의 "서비스의 성격"으로 이전.
             여기서 빠진 높이는 위 콘텐츠 영역이 흡수한다. */}
       </section>
+      )}
 
       <BottomBar />
     </div>

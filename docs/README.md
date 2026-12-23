@@ -1,4 +1,4 @@
-# J GameBox 문서
+# JJang Games 문서
 
 기준: 2026-12-23, 커밋 `f2de62d` + 밸런스월드컵 삭제
 

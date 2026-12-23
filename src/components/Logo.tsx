@@ -9,7 +9,7 @@ type Props = {
   title?: string;
 };
 
-export default function Logo({ className, title = "J GameBox" }: Props) {
+export default function Logo({ className, title = "JJang Games" }: Props) {
   return (
     <svg
       viewBox="0 0 678 154"
