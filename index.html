@@ -19,8 +19,8 @@
     <!-- apple-touch-icon 은 아래 아이콘 묶음에 sizes 와 함께 한 번만 선언한다 -->
     <meta name="author" content="Jun" />
     <meta name="publisher" content="JJang Games" />
-    <!-- 기본이 다크이므로 meta 초기값도 다크. 아래 스크립트가 라이트일 때만 되돌린다. -->
-    <meta name="theme-color" content="#0f101c" />
+    <!-- 기본이 라이트이므로 meta 초기값도 라이트. 아래 스크립트가 다크일 때만 바꾼다. -->
+    <meta name="theme-color" content="#f7f8fc" />
 
     <!-- 첫 페인트용 바탕색. 번들 CSS 는 아직 안 왔고 React 도 안 붙은 시점이라
          이게 없으면 브라우저 기본 캔버스색이 잠깐 보인다.
@@ -31,21 +31,20 @@
     </style>
 
     <!-- 첫 페인트 전에 테마 클래스를 적용해 새로고침 시 색이 번쩍이는 것을 막는다.
-         기본값은 다크. 저장된 값이 "light" 일 때만 라이트로 내린다.
+         기본값은 라이트. "dark" 를 골랐거나, "system" 을 골랐고 기기가 다크일 때만 다크로 바꾼다.
          저장 키는 src/lib/theme.ts 의 STORAGE_KEY 와 반드시 일치해야 한다. -->
     <script>
       (function () {
         var t = null;
         try {
-          t = localStorage.getItem("jgb-theme");
+          t = localStorage.getItem("jgb-theme-mode");
         } catch (e) {
-          /* localStorage 차단 환경 → 기본값(다크) 유지 */
+          /* localStorage 차단 환경 → 기본값(라이트) 유지 */
         }
-        if (t === "light") {
-          var m = document.querySelector('meta[name="theme-color"]');
-          if (m) m.setAttribute("content", "#f7f8fc");
-        } else {
+        if (t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches)) {
           document.documentElement.classList.add("dark");
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute("content", "#0f101c");
         }
       })();
     </script>

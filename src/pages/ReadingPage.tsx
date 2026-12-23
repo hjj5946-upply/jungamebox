@@ -18,9 +18,9 @@ export default function ReadingPage() {
     return PHRASES.filter((p) => p.difficulty === diff);
   };
 
-  // 랜덤 문장 선택
+  // 랜덤 문장 선택. 지금 보이는 문장은 빼서 같은 문장이 연달아 나오지 않게 한다
   const getRandomPhrase = (diff: Difficulty) => {
-    const phrases = getPhrasesByDifficulty(diff);
+    const phrases = getPhrasesByDifficulty(diff).filter((p) => p.text !== currentPhrase?.text);
     const randomIndex = Math.floor(Math.random() * phrases.length);
     return phrases[randomIndex];
   };

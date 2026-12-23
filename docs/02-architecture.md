@@ -64,10 +64,12 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 
 | 저장소 | 키 | 용도 |
 |---|---|---|
-| localStorage | `jgb-theme` | 테마 |
+| localStorage | `jgb-theme-mode` | 테마(`light`, `dark`, `system`). 직접 고른 값만 저장 |
 | localStorage | `jgb-memory-best-4` / `-6` / `-8` | 기억력 테스트 최고 기록 |
 
 ## 테마
+
+기본은 라이트이고 홈 상단 메뉴에서 라이트, 다크, 시스템을 고릅니다. 시스템은 기기 설정을 따르며, 기기 설정이 바뀌면 게임 중에도 바로 반영됩니다.
 
 `html.dark` 클래스로 전환하고 색은 `src/index.css`의 CSS 변수가 정합니다. `tailwind.config.js`가 `slate-*`를 이 변수에 연결하므로 기존 클래스가 테마에 따라 자동으로 바뀝니다. 색 선택 규칙은 `CLAUDE.md`에 있습니다.
 

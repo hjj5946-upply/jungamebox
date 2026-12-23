@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import GameLayout from "../layouts/GameLayout";
 
 export default function NamePickerPage() {
@@ -8,6 +8,10 @@ export default function NamePickerPage() {
   const [pickedName, setPickedName] = useState<string | null>(null);
   const [pickedMessage, setPickedMessage] = useState<string>("");
   const [isPicking, setIsPicking] = useState(false);
+  const pickTimerRef = useRef<number | undefined>(undefined);
+
+  // 뽑는 도중 화면을 떠나면 타이머를 정리한다
+  useEffect(() => () => window.clearInterval(pickTimerRef.current), []);
 
   const winMessages = [
     "당첨! 축하합니다!",
@@ -19,7 +23,9 @@ export default function NamePickerPage() {
     "운이 없으시네요 ㅠㅠ",
   ];
 
+  // 뽑는 동안에는 목록을 바꾸지 않는다 (지운 이름이 당첨되는 것을 막는다)
   const addName = () => {
+    if (isPicking) return;
     const trimmed = inputName.trim();
     if (trimmed && !names.includes(trimmed)) {
       setNames([...names, trimmed]);
@@ -41,12 +47,12 @@ export default function NamePickerPage() {
 
     // 애니메이션 효과 (빠르게 이름 변경)
     let count = 0;
-    const interval = setInterval(() => {
+    pickTimerRef.current = window.setInterval(() => {
       const randomIndex = Math.floor(Math.random() * names.length);
       setPickedName(names[randomIndex]);
       count++;
       if (count > 15) {
-        clearInterval(interval);
+        window.clearInterval(pickTimerRef.current);
         // 랜덤 메시지 선택
         const randomMessageIndex = Math.floor(Math.random() * winMessages.length);
         setPickedMessage(winMessages[randomMessageIndex]);
@@ -87,7 +93,8 @@ export default function NamePickerPage() {
             // 없으면 모바일에서 "추가" 를 누를 때마다 키보드가 내려간다. (돌려돌림판과 동일)
             onMouseDown={(e) => e.preventDefault()}
             onClick={addName}
-            className="shrink-0 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg"
+            disabled={isPicking}
+            className="shrink-0 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg disabled:opacity-50"
           >
             추가
           </button>
@@ -109,7 +116,8 @@ export default function NamePickerPage() {
                   <span className="text-strong">{name}</span>
                   <button
                     onClick={() => removeName(index)}
-                    className="text-red-400 hover:text-red-300"
+                    disabled={isPicking}
+                    className="text-red-400 hover:text-red-300 disabled:opacity-40"
                   >
                     ✕
                   </button>
@@ -124,8 +132,8 @@ export default function NamePickerPage() {
           <div className={`bg-gradient-to-r from-purple-600 to-blue-600 rounded-lg p-6 text-center ${
             !isPicking ? "animate-bounce" : ""
           }`}>
-            <div className="text-slate-200 text-sm mb-2">{isPicking ? "뽑는 중..." : pickedMessage}</div>
-            <div className="text-strong text-4xl font-bold">{pickedName}</div>
+            <div className="text-white/90 text-sm mb-2">{isPicking ? "뽑는 중..." : pickedMessage}</div>
+            <div className="text-white text-4xl font-bold">{pickedName}</div>
           </div>
         )}
 
@@ -134,7 +142,8 @@ export default function NamePickerPage() {
           {names.length > 0 && (
             <button
               onClick={clearAll}
-              className="px-4 py-3 bg-slate-700 hover:bg-slate-600 text-strong rounded-lg"
+              disabled={isPicking}
+              className="px-4 py-3 bg-slate-700 hover:bg-slate-600 text-strong rounded-lg disabled:opacity-50"
             >
               전체삭제
             </button>

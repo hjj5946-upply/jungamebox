@@ -204,7 +204,10 @@ export default function LottoPage() {
       };
     };
     read();
-    const mo = new MutationObserver(read);
+    const mo = new MutationObserver(() => {
+      read();
+      renderRef.current(); // 멈춰 있는 화면도 새 색으로 다시 그린다
+    });
     mo.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["class"],
