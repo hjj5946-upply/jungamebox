@@ -7,7 +7,6 @@ import NotFoundPage from "./pages/NotFoundPage";
 
 // 게임은 들어갈 때 내려받는다(첫 접속을 가볍게). 홈과 안내 화면만 처음부터 포함한다.
 const DicePage = lazy(() => import("./pages/DicePage"));
-const RockPaperScissorsPage = lazy(() => import("./pages/RockPaperScissorsPage"));
 const NamePickerPage = lazy(() => import("./pages/NamePickerPage"));
 const RacePage = lazy(() => import("./pages/RacePage"));
 const RoulettePage = lazy(() => import("./pages/RoulettePage"));
@@ -59,7 +58,6 @@ export default function App() {
                 <Routes>
                   <Route path="/" element={<HomePage />} />
                   <Route path="/games/dice" element={<DicePage />} />
-                  <Route path="/games/rock" element={<RockPaperScissorsPage />} />
                   <Route path="/games/namepick" element={<NamePickerPage />} />
                   <Route path="/games/order" element={<RacePage />} />
                   <Route path="/games/roulette" element={<RoulettePage />} />

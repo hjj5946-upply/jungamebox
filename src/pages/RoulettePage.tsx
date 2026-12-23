@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import GameLayout from "../layouts/GameLayout";
+import { shuffle } from "../lib/shuffle";
+import { vibrate } from "../lib/vibrate";
 
 /**
  * 돌려돌림판.
@@ -19,11 +21,13 @@ type RouletteOption = {
   id: number;
   label: string;
   color: string;
+  /** 아직 이용자가 이름을 바꾸지 않은 기본 옵션 */
+  isPlaceholder?: boolean;
 };
 
 const defaultOptions: RouletteOption[] = [
-  { id: 1, label: "옵션 1", color: "#3B82F6" },
-  { id: 2, label: "옵션 2", color: "#10B981" },
+  { id: 1, label: "옵션 1", color: "#3B82F6", isPlaceholder: true },
+  { id: 2, label: "옵션 2", color: "#10B981", isPlaceholder: true },
 ];
 
 const PALETTE = [
@@ -56,6 +60,7 @@ const MAX_FRAME = 0.1; // 탭 복귀 등으로 프레임이 벌어져도 여기�
 
 const START_VEL_MIN = 1350; // 초기 각속도 ≈ 3.8바퀴/초
 const START_VEL_MAX = 1950;
+const MAX_PICKS = 1000; // 출발 속도를 다시 뽑는 상한. 보통 수십 번 안에 끝난다
 const AIR_DECAY = 0.72; // 1초 뒤 남는 속도 비율 — 공기저항
 const AXLE_KINETIC = 12; // 돌고 있을 때의 축 마찰 (deg/s²). 낮게 둬야 끝에서 한 칸씩 아쉽게 밀린다
 const AXLE_STATIC = 300; // 멎어 있을 때 버티는 힘 (deg/s²). 턱이 미는 힘이 이보다 작으면 그대로 걸려 선다
@@ -116,16 +121,6 @@ const VIBE_MID = 11;
 const VIBE_SLOW = 16; // ms — 느릴 때 (한 칸씩 또렷하게)
 const VIBE_RESULT = [30, 90, 30]; // 결과 확정: 울림-쉼-울림 두 번
 
-/** 기기 진동. iOS Safari 는 Vibration API 자체가 없어 조용히 무시된다. */
-function vibrate(pattern: number | number[]) {
-  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
-  try {
-    navigator.vibrate(pattern);
-  } catch {
-    // 사용자 제스처 없이 호출하면 예외를 던지는 브라우저가 있다 — 진동은 부가 효과이므로 무시
-  }
-}
-
 /** 띠 칸은 항상 색칸 경계에 맞도록 칸 수의 배수로 잡는다. (2칸→24, 5칸→25, 12칸→24) */
 function cellCountFor(optionCount: number) {
   if (optionCount <= 0) return MIN_CELLS;
@@ -140,6 +135,75 @@ function sectorAt(rotation: number, count: number) {
   const per = 360 / count;
   const normalized = (((-rotation % 360) + 360) % 360) / per;
   return Math.min(count - 1, Math.floor(normalized));
+}
+
+type Wheel = { rot: number; vel: number; done: boolean };
+
+/** 원판을 한 스텝 진행시키고, 이번에 넘은 턱 수를 돌려준다. */
+function stepWheel(wheel: Wheel, cell: number, dt: number): number {
+  const { h, slope } = ridgeAt(phaseOf(wheel.rot, cell));
+
+  // 턱 경사가 만드는 접선 가속. 눌린 만큼 세게 버티므로 (선하중 + 높이) 를 곱한다.
+  // 항상 "턱을 내려가는 쪽"으로 미는 힘이다 (오르막 slope>0 이면 뒤로, 낙차 slope<0 이면 앞으로).
+  const ridgeForce = -RIDGE_ACCEL * (RIDGE_PRELOAD + h) * slope;
+  let accel = ridgeForce;
+
+  // 지금 턱을 내려가는 중이면(진행 방향으로 높이가 낮아짐) 일부만 되돌려받는다.
+  // 진행 방향이 아니라 오르내림으로 판정해야 한다 — 되굴러 내려갈 때도 소산돼야
+  // 역방향으로 에너지를 얻어 뒤로 무한히 가속하는 일이 없다.
+  if (Math.sign(wheel.vel) * slope < 0) accel *= RIDGE_DROP_RETURN;
+
+  wheel.vel *= Math.pow(AIR_DECAY, dt);
+
+  if (Math.abs(wheel.vel) > REST_VEL) {
+    // 돌고 있다 — 운동마찰이 진행 방향 반대로 걸린다
+    accel -= Math.sign(wheel.vel) * AXLE_KINETIC;
+  } else if (Math.abs(ridgeForce) <= AXLE_STATIC) {
+    // 거의 멎었는데 턱이 미는 힘이 정지마찰을 못 이긴다 → 여기서 그대로 선다.
+    // 판정은 소산을 뺀 ridgeForce 로 한다. 아직 움직이지 않아 부딪힐 일이 없고,
+    // 깎인 값으로 재면 오르막 중턱에서 버티는 것처럼 보여 화살표가 크게 기운 채 멈춘다.
+    wheel.vel = 0;
+    accel = 0;
+    wheel.done = true;
+  } else {
+    // 정지마찰을 이겨 다시 움직이기 시작한다. 아직 정지 상태이므로 소산 없이 민다.
+    accel = ridgeForce - Math.sign(ridgeForce) * AXLE_STATIC;
+  }
+
+  if (!wheel.done) {
+    wheel.vel += accel * dt;
+    const prev = wheel.rot;
+    wheel.rot += wheel.vel * dt;
+
+    // 턱을 넘었으면 부딪히며 에너지를 잃는다 (뒤로 되넘어가는 경우는 세지 않는다)
+    const crossed = Math.floor(wheel.rot / cell) - Math.floor(prev / cell);
+    if (crossed > 0) {
+      wheel.vel *= Math.pow(CREST_LOSS, crossed);
+      if (wheel.vel < CATCH_VEL) wheel.vel *= CATCH_LOSS;
+      return crossed;
+    }
+  }
+  return 0;
+}
+
+/**
+ * 모든 항목이 같은 확률로 걸리는 출발 속도를 고른다.
+ *
+ * 속도만 무작위로 뽑으면 출발 각도에 따라 자주 걸리는 칸이 생긴다.
+ * 그래서 당첨 칸을 먼저 고르게 뽑고, 그 칸에 멈추는 속도가 나올 때까지 다시 뽑는다.
+ * 스텝이 고정이라 여기서 미리 돌려 본 결과와 화면의 회전은 항상 같다.
+ */
+function pickStartVelocity(rot: number, count: number): number {
+  const cell = 360 / cellCountFor(count);
+  const winner = Math.floor(Math.random() * count);
+  let vel = START_VEL_MIN;
+  for (let i = 0; i < MAX_PICKS; i++) {
+    vel = START_VEL_MIN + Math.random() * (START_VEL_MAX - START_VEL_MIN);
+    const wheel: Wheel = { rot, vel, done: false };
+    while (!wheel.done) stepWheel(wheel, cell, FIXED_DT);
+    if (sectorAt(wheel.rot, count) === winner) break;
+  }
+  return vel;
 }
 
 function polar(angleDeg: number, r: number) {
@@ -193,7 +257,6 @@ export default function RoulettePage() {
   const rafRef = useRef<number | null>(null);
 
   const [options, setOptions] = useState<RouletteOption[]>(defaultOptions);
-  const [customCount, setCustomCount] = useState(0);
   const [result, setResult] = useState<RouletteOption | null>(null);
   const [isSpinning, setIsSpinning] = useState(false);
   const [inputValue, setInputValue] = useState("");
@@ -230,67 +293,26 @@ export default function RoulettePage() {
     setResult(null);
     setIsSpinning(true);
 
-    let vel = START_VEL_MIN + Math.random() * (START_VEL_MAX - START_VEL_MIN);
-    let rot = rotationRef.current;
+    const wheel: Wheel = {
+      rot: rotationRef.current,
+      vel: pickStartVelocity(rotationRef.current, count),
+      done: false,
+    };
     let flap = flapRef.current;
     let flapVel = 0;
-    let wheelDone = false;
     let acc = 0;
     let last = performance.now();
     let crossedInFrame = 0; // 이번 프레임에 넘은 턱 수 (진동 판정용)
     let lastVibeAt = 0;
 
     const tick = (dt: number) => {
-      if (!wheelDone) {
-        const { h, slope } = ridgeAt(phaseOf(rot, cell));
-
-        // 턱 경사가 만드는 접선 가속. 눌린 만큼 세게 버티므로 (선하중 + 높이) 를 곱한다.
-        // 항상 "턱을 내려가는 쪽"으로 미는 힘이다 (오르막 slope>0 이면 뒤로, 낙차 slope<0 이면 앞으로).
-        const ridgeForce = -RIDGE_ACCEL * (RIDGE_PRELOAD + h) * slope;
-        let accel = ridgeForce;
-
-        // 지금 턱을 내려가는 중이면(진행 방향으로 높이가 낮아짐) 일부만 되돌려받는다.
-        // 진행 방향이 아니라 오르내림으로 판정해야 한다 — 되굴러 내려갈 때도 소산돼야
-        // 역방향으로 에너지를 얻어 뒤로 무한히 가속하는 일이 없다.
-        if (Math.sign(vel) * slope < 0) accel *= RIDGE_DROP_RETURN;
-
-        vel *= Math.pow(AIR_DECAY, dt);
-
-        if (Math.abs(vel) > REST_VEL) {
-          // 돌고 있다 — 운동마찰이 진행 방향 반대로 걸린다
-          accel -= Math.sign(vel) * AXLE_KINETIC;
-        } else if (Math.abs(ridgeForce) <= AXLE_STATIC) {
-          // 거의 멎었는데 턱이 미는 힘이 정지마찰을 못 이긴다 → 여기서 그대로 선다.
-          // 판정은 소산을 뺀 ridgeForce 로 한다. 아직 움직이지 않아 부딪힐 일이 없고,
-          // 깎인 값으로 재면 오르막 중턱에서 버티는 것처럼 보여 화살표가 크게 기운 채 멈춘다.
-          vel = 0;
-          accel = 0;
-          wheelDone = true;
-        } else {
-          // 정지마찰을 이겨 다시 움직이기 시작한다. 아직 정지 상태이므로 소산 없이 민다.
-          accel = ridgeForce - Math.sign(ridgeForce) * AXLE_STATIC;
-        }
-
-        if (!wheelDone) {
-          vel += accel * dt;
-          const prev = rot;
-          rot += vel * dt;
-
-          // 턱을 넘었으면 부딪히며 에너지를 잃는다 (뒤로 되넘어가는 경우는 세지 않는다)
-          const crossed = Math.floor(rot / cell) - Math.floor(prev / cell);
-          if (crossed > 0) {
-            crossedInFrame += crossed;
-            vel *= Math.pow(CREST_LOSS, crossed);
-            if (vel < CATCH_VEL) vel *= CATCH_LOSS;
-          }
-        }
-      }
+      if (!wheel.done) crossedInFrame += stepWheel(wheel, cell, dt);
 
       // ── 화살표 ──
       // 목표 각도는 지금 밟고 있는 턱의 높이 그 자체다.
       // 낙차 구간에서 목표가 뚝 떨어지면 스프링이 되튕기며 "다닥" 이 된다.
       // 원판이 오르막에 걸린 채 멈추면 목표가 0 이 아니므로 화살표도 기운 채로 남는다.
-      const target = FLAP_MAX * ridgeAt(phaseOf(rot, cell)).h;
+      const target = FLAP_MAX * ridgeAt(phaseOf(wheel.rot, cell)).h;
       flapVel += (target - flap) * FLAP_STIFF * dt - flapVel * FLAP_DAMP * dt;
       flap += flapVel * dt;
     };
@@ -308,25 +330,25 @@ export default function RoulettePage() {
       // 턱을 넘었으면 진동. 속도가 낮을수록 길게 울려 한 칸씩 또렷해진다.
       if (crossedInFrame > 0 && now - lastVibeAt >= VIBE_GAP) {
         lastVibeAt = now;
-        vibrate(vel > 400 ? VIBE_FAST : vel > 150 ? VIBE_MID : VIBE_SLOW);
+        vibrate(wheel.vel > 400 ? VIBE_FAST : wheel.vel > 150 ? VIBE_MID : VIBE_SLOW);
       }
 
-      rotationRef.current = rot;
+      rotationRef.current = wheel.rot;
       flapRef.current = flap;
-      if (wheelRef.current) wheelRef.current.style.transform = `rotate(${rot}deg)`;
+      if (wheelRef.current) wheelRef.current.style.transform = `rotate(${wheel.rot}deg)`;
       if (pointerRef.current) pointerRef.current.style.transform = `rotate(${-flap}deg)`;
 
       // 원판이 선 뒤에도 화살표가 마지막 떨림을 마칠 때까지 기다린다.
       // 걸린 채로 섰다면 0 이 아니라 그 턱 높이에서 멎으므로 target 기준으로 판정한다.
-      const rest = FLAP_MAX * ridgeAt(phaseOf(rot, cell)).h;
+      const rest = FLAP_MAX * ridgeAt(phaseOf(wheel.rot, cell)).h;
       if (
-        wheelDone &&
+        wheel.done &&
         Math.abs(flap - rest) < FLAP_SETTLED &&
         Math.abs(flapVel) < FLAP_SETTLED_VEL
       ) {
         rafRef.current = null;
         vibrate(VIBE_RESULT); // 결과 확정 — 두 번 울린다
-        setResult(options[sectorAt(rot, count)]);
+        setResult(options[sectorAt(wheel.rot, count)]);
         setIsSpinning(false);
         return;
       }
@@ -341,12 +363,15 @@ export default function RoulettePage() {
     const label = inputValue.trim();
     if (!label || options.length >= MAX_OPTIONS || isSpinning) return;
 
-    if (customCount < defaultOptions.length) {
-      // 기본 옵션 2개는 새로 추가하지 않고 이름만 덮어쓴다
-      const updated = [...options];
-      updated[customCount] = { ...updated[customCount], label };
-      setOptions(updated);
-      setCustomCount(customCount + 1);
+    // 기본 옵션 2개는 새로 추가하지 않고 이름만 덮어쓴다.
+    // 섞으면 순서가 바뀌므로 자리가 아니라 표시(isPlaceholder)로 찾는다.
+    const placeholder = options.find((opt) => opt.isPlaceholder);
+    if (placeholder) {
+      setOptions(
+        options.map((opt) =>
+          opt === placeholder ? { id: opt.id, label, color: opt.color } : opt
+        )
+      );
     } else {
       setOptions([
         ...options,
@@ -374,7 +399,6 @@ export default function RoulettePage() {
 
   const resetOptions = () => {
     setOptions(defaultOptions);
-    setCustomCount(0);
     setResult(null);
     rotationRef.current = 0;
     flapRef.current = 0;
@@ -383,13 +407,7 @@ export default function RoulettePage() {
   const shuffleOptions = () => {
     if (isSpinning || options.length === 0) return;
 
-    const shuffled = [...options];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-
-    setOptions(shuffled);
+    setOptions(shuffle(options));
     setResult(null);
     rotationRef.current = 0;
     flapRef.current = 0;
@@ -580,328 +598,3 @@ export default function RoulettePage() {
     </GameLayout>
   );
 }
-
-/* ────────────────────────────────────────────────────────────
-   초기버전 구현 (개편 전 원본). 되돌릴 수 있도록 통째로 남겨 둔 죽은 코드다.
-   활성 컴포넌트는 위 하나뿐이며, 이 아래는 참고용이다.
-   JSX 주석이 섞여 있어 블록 주석으로는 감쌀 수 없으므로 줄 주석으로 둔다.
-   ──────────────────────────────────────────────────────────── */
-
-// import { useState, useRef } from "react";
-// import GameLayout from "../layouts/GameLayout";
-//
-// type RouletteOption = {
-//   id: number;
-//   label: string;
-//   color: string;
-// };
-//
-// const defaultOptions: RouletteOption[] = [
-//   { id: 1, label: "옵션 1", color: "#3B82F6" },
-//   { id: 2, label: "옵션 2", color: "#10B981" }
-// ];
-//
-// export default function RoulettePage() {
-//   const inputRef = useRef<HTMLInputElement>(null);
-//   const [options, setOptions] = useState<RouletteOption[]>(defaultOptions);
-//   const [customCount, setCustomCount] = useState(0);
-//   const [result, setResult] = useState<RouletteOption | null>(null);
-//   const [isSpinning, setIsSpinning] = useState(false);
-//   const [rotation, setRotation] = useState(0);
-//   const [inputValue, setInputValue] = useState("");
-//   const [shouldAnimate, setShouldAnimate] = useState(false);
-//
-//   const spin = () => {
-//     if (isSpinning || options.length === 0) return;
-//     setIsSpinning(true);
-//     setResult(null);
-//
-//     const selectedIndex = Math.floor(Math.random() * options.length);
-//     const anglePerOption = 360 / options.length;
-//     const selectedAngleCenter = -90 + selectedIndex * anglePerOption + anglePerOption / 2;
-//     const currentNormalized = ((rotation % 360) + 360) % 360;
-//     const minFullRotations = 3;
-//     const randomFullRotations = Math.random() * 5;
-//     const totalFullRotations = minFullRotations + randomFullRotations;
-//     const normalizedSelectedAngle = ((selectedAngleCenter % 360) + 360) % 360;
-//     const targetOffset = (360 - normalizedSelectedAngle) % 360;
-//     let angleDiff = targetOffset - currentNormalized;
-//     if (angleDiff < 0) angleDiff += 360;
-//     const totalRotation = rotation + totalFullRotations * 360 + angleDiff;
-//
-//     setShouldAnimate(false);
-//     setTimeout(() => {
-//       setShouldAnimate(true);
-//       setRotation(totalRotation);
-//     }, 10);
-//
-//     const animationDuration = 3500;
-//     setTimeout(() => {
-//       const finalRotation = ((totalRotation % 360) + 360) % 360;
-//       const arrowAngle = -90 - finalRotation;
-//       const anglePerOption = 360 / options.length;
-//       const normalizedArrowAngle = ((arrowAngle % 360) + 360) % 360;
-//
-//       let actualIndex = 0;
-//       for (let i = 0; i < options.length; i++) {
-//         const sectorStart = ((-90 + i * anglePerOption) % 360 + 360) % 360;
-//         const sectorEnd = ((-90 + (i + 1) * anglePerOption) % 360 + 360) % 360;
-//
-//         if (sectorStart < sectorEnd) {
-//           if (normalizedArrowAngle >= sectorStart && normalizedArrowAngle < sectorEnd) {
-//             actualIndex = i;
-//             break;
-//           }
-//         } else {
-//           if (normalizedArrowAngle >= sectorStart || normalizedArrowAngle < sectorEnd) {
-//             actualIndex = i;
-//             break;
-//           }
-//         }
-//       }
-//
-//       const actualOption = options[actualIndex];
-//       setResult(actualOption);
-//       setIsSpinning(false);
-//       setTimeout(() => {
-//         setShouldAnimate(false);
-//       }, 100);
-//     }, animationDuration);
-//   };
-//
-//   const addOption = () => {
-//     if (!inputValue.trim() || options.length >= 12) return;
-//
-//     const colors = [
-//       "#ad1313", "#10B981", "#F59E0B", "#fa6161", "#8B5CF6", "#EC4899",
-//       "#06B6D4", "#84CC16", "#F97316", "#3B82F6", "#9333EA", "#DB2777"
-//     ];
-//
-//     if (customCount < 2) {
-//       const updatedOptions = [...options];
-//       updatedOptions[customCount] = {
-//         ...updatedOptions[customCount],
-//         label: inputValue.trim()
-//       };
-//       setOptions(updatedOptions);
-//       setCustomCount(customCount + 1);
-//     } else {
-//       const newOption: RouletteOption = {
-//         id: Date.now(),
-//         label: inputValue.trim(),
-//         color: colors[options.length % colors.length],
-//       };
-//       setOptions([...options, newOption]);
-//     }
-//
-//     setInputValue("");
-//     setRotation(0);
-//     setResult(null);
-//   };
-//
-//   const removeOption = (id: number) => {
-//     if (options.length <= 2) {
-//       alert("최소 2개의 옵션이 필요합니다!");
-//       return;
-//     }
-//     setOptions(options.filter((opt) => opt.id !== id));
-//     setRotation(0);
-//     if (result && result.id === id) {
-//       setResult(null);
-//     }
-//   };
-//
-//   const resetOptions = () => {
-//     setOptions(defaultOptions);
-//     setCustomCount(0);
-//     setResult(null);
-//     setRotation(0);
-//   };
-//
-//   const shuffleOptions = () => {
-//     if (isSpinning || options.length === 0) return;
-//
-//     const shuffled = [...options];
-//     for (let i = shuffled.length - 1; i > 0; i--) {
-//       const j = Math.floor(Math.random() * (i + 1));
-//       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-//     }
-//
-//     setOptions(shuffled);
-//     setRotation(0);
-//     setResult(null);
-//   };
-//
-//   const getSectorPath = (index: number, total: number, radius: number) => {
-//     const anglePerOption = 360 / total;
-//     const startAngle = (index * anglePerOption - 90) * (Math.PI / 180);
-//     const endAngle = ((index + 1) * anglePerOption - 90) * (Math.PI / 180);
-//
-//     const x1 = radius + radius * Math.cos(startAngle);
-//     const y1 = radius + radius * Math.sin(startAngle);
-//     const x2 = radius + radius * Math.cos(endAngle);
-//     const y2 = radius + radius * Math.sin(endAngle);
-//
-//     const largeArcFlag = anglePerOption > 180 ? 1 : 0;
-//
-//     return `M ${radius} ${radius} L ${x1} ${y1} A ${radius} ${radius} 0 ${largeArcFlag} 1 ${x2} ${y2} Z`;
-//   };
-//
-//   const getTextPosition = (index: number, total: number, radius: number) => {
-//     const anglePerOption = 360 / total;
-//     const angle = (index * anglePerOption + anglePerOption / 2 - 90) * (Math.PI / 180);
-//     const textRadius = radius * 0.7;
-//     const x = radius + textRadius * Math.cos(angle);
-//     const y = radius + textRadius * Math.sin(angle);
-//     return { x, y, angle: (angle + Math.PI / 2) * (180 / Math.PI) };
-//   };
-//
-//   const radius = 150;
-//
-//   return (
-//     <GameLayout title="돌려돌림판">
-//       <div className="flex flex-col h-full gap-4 pt-2 pb-4">
-//         <div className="flex items-center justify-center pt-2">
-//           {/* 컨테이너 기준 크기. 이전의 max-w-[90vw] 는 뷰포트 기준이라
-//               부모의 p-4 패딩을 고려하지 못해 좁은 화면에서 넘칠 수 있었다. */}
-//           <div className="relative aspect-square w-full max-w-[20rem]">
-//             <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-2 z-10">
-//               <div className="w-0 h-0 border-l-[22px] border-l-transparent border-r-[22px] border-r-transparent border-t-[35px] border-t-red-500 drop-shadow-lg"></div>
-//             </div>
-//             <div className="relative w-full h-full">
-//               <svg
-//                 width="100%"
-//                 height="100%"
-//                 viewBox="0 0 300 300"
-//                 style={{
-//                   transform: `rotate(${rotation}deg)`,
-//                   transition: shouldAnimate ? `transform 3500ms cubic-bezier(0.17, 0.67, 0.12, 0.99)` : 'none',
-//                 }}
-//               >
-//                 {options.map((option, index) => (
-//                   <g key={option.id}>
-//                     <path
-//                       d={getSectorPath(index, options.length, radius)}
-//                       fill={option.color}
-//                       stroke="#1E293B"
-//                       strokeWidth="2"
-//                     />
-//                     <text
-//                       x={getTextPosition(index, options.length, radius).x}
-//                       y={getTextPosition(index, options.length, radius).y}
-//                       transform={`rotate(${getTextPosition(index, options.length, radius).angle} ${getTextPosition(index, options.length, radius).x} ${getTextPosition(index, options.length, radius).y})`}
-//                       textAnchor="middle"
-//                       dominantBaseline="middle"
-//                       fill="white"
-//                       fontWeight="bold"
-//                       fontSize="14"
-//                       className="select-none"
-//                     >
-//                       {option.label}
-//                     </text>
-//                   </g>
-//                 ))}
-//               </svg>
-//               <button
-//                 onClick={spin}
-//                 disabled={isSpinning || options.length === 0}
-//                 className={`
-//                   absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 
-//                   w-20 h-20 rounded-full z-20 shadow-lg
-//                   flex flex-col items-center justify-center
-//                   font-bold text-white text-sm
-//                   transition-all duration-200
-//                   ${isSpinning || options.length === 0
-//                     ? 'bg-slate-700 border-4 border-slate-600 cursor-not-allowed opacity-70'
-//                     : 'bg-gradient-to-br from-green-600 to-green-700 border-4 border-green-500 hover:from-green-500 hover:to-green-600 hover:scale-110 cursor-pointer active:scale-95'
-//                   }
-//                 `}
-//               >
-//                 {isSpinning ? (
-//                   <span className="text-xs">...</span>
-//                 ) : (
-//                   <>
-//                     <span className="text-xl">▶</span>
-//                     <span className="text-xs mt-0.5">START</span>
-//                   </>
-//                 )}
-//               </button>
-//             </div>
-//           </div>
-//         </div>
-//
-//         {result && !isSpinning && (
-//           <div
-//             className="mt-4 text-2xl font-bold text-center py-4 px-6 rounded-lg animate-bounce mx-4"
-//             style={{ backgroundColor: result.color, color: "white" }}
-//           >
-//             🎉 {result.label} 🎉
-//           </div>
-//         )}
-//
-//         <div className="space-y-4 px-4 mt-4">
-//           <div className="flex gap-2">
-//             <input
-//               type="text"
-//               ref={inputRef}
-//               value={inputValue}
-//               onChange={(e) => setInputValue(e.target.value)}
-//               onKeyPress={(e) => e.key === "Enter" && addOption()}
-//               placeholder="옵션 추가 (최대 12개)"
-//               maxLength={20}
-//               disabled={isSpinning || options.length >= 12}
-//               // min-w-0: input 은 기본 min-content 폭(size=20, 약 200px)을 가져
-//               // flex-1 만으로는 그 아래로 줄어들지 않는다. 없으면 좁은 화면에서 행이 넘친다.
-//               className="min-w-0 flex-1 px-4 py-3 bg-slate-800 text-strong rounded-lg placeholder-slate-500 disabled:opacity-50 text-base"
-//             />
-//             <button
-//               onMouseDown={(e) => e.preventDefault()}
-//               onClick={addOption}
-//               disabled={isSpinning || options.length >= 12 || !inputValue.trim()}
-//               className="shrink-0 px-5 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-base font-semibold"
-//             >
-//               추가
-//             </button>
-//           </div>
-//
-//           <div className="flex gap-2">
-//             <button
-//               onClick={shuffleOptions}
-//               disabled={isSpinning || options.length < 2}
-//               className="flex-1 px-4 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-base font-semibold"
-//             >
-//               🔀 섞기
-//             </button>
-//             <button
-//               onClick={resetOptions}
-//               disabled={isSpinning}
-//               className="flex-1 px-4 py-3 bg-slate-700 hover:bg-slate-600 text-strong rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-base font-semibold"
-//             >
-//               리셋
-//             </button>
-//           </div>
-//
-//           <div className="max-h-48 overflow-y-auto space-y-1.5">
-//             {options.map((option) => (
-//               <div
-//                 key={option.id}
-//                 className="flex items-center gap-2 px-3 py-2 rounded-lg"
-//                 style={{ backgroundColor: option.color + "40" }}
-//               >
-//                 <div className="w-4 h-4 rounded-full flex-shrink-0" style={{ backgroundColor: option.color }}></div>
-//                 <span className="flex-1 text-strong text-sm font-medium">{option.label}</span>
-//                 <button
-//                   onClick={() => removeOption(option.id)}
-//                   disabled={isSpinning || options.length <= 2}
-//                   className="text-red-400 hover:text-red-300 text-base font-bold disabled:opacity-50 transition-colors w-7 h-7 flex items-center justify-center"
-//                 >
-//                   ✕
-//                 </button>
-//               </div>
-//             ))}
-//           </div>
-//         </div>
-//       </div>
-//     </GameLayout>
-//   );
-// }

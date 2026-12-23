@@ -9,7 +9,7 @@ JJang Games는 설치와 로그인 없이 브라우저에서 바로 즐기는 �
 | 주소 | https://jun-gamebox.com |
 | 형태 | 정적 SPA. 서버 렌더링 없음 |
 | 대상 | 모바일 우선. PC에서는 가운데 448px(`max-w-md`) 열로 표시 |
-| 게임 | 홈 노출 18종 + 홈에 없는 게임 3종(라이어게임, 핀볼룰렛, 사다리타기) |
+| 게임 | 홈 노출 17종 + 홈에 없는 게임 3종(라이어게임, 핀볼룰렛, 사다리타기) |
 | 인증 | 없음 |
 | 서버 의존 | Supabase. 반사신경, 1 to 48의 랭킹에만 사용 |
 | 테마 | 다크(기본), 라이트 |
@@ -35,14 +35,14 @@ JJang Games는 설치와 로그인 없이 브라우저에서 바로 즐기는 �
 
 | 항목 | 값 |
 |---|---:|
-| 소스(TS·TSX·CSS·SQL) | 11,535줄 |
-| 페이지 파일 / 라우트 | 25개 / 25개 |
-| `src/assets` | 62개(WebP 61개) |
+| 소스(TS·TSX·CSS·SQL) | 11,094줄 |
+| 페이지 파일 / 라우트 | 24개 / 24개 |
+| `src/assets` | 61개(WebP 60개) |
 | JS 번들 | 첫 방문 334KB(gzip 115KB). 게임은 들어갈 때 따로 받음 |
 | CSS 번들 | 118KB(gzip 26KB) |
 | 폰트 | 92조각. 화면에 쓰인 글자 조각만 다운로드 |
 
-줄 수가 큰 페이지는 `CatSudokuPage`(1,433), `RoulettePage`(907, 그중 324줄은 죽은 코드), `DicePage`(877), `LottoPage`(814)입니다.
+줄 수가 큰 페이지는 `CatSudokuPage`(1,432), `DicePage`(869), `LottoPage`(807), `RoulettePage`(600)입니다.
 
 ## 권리 정보
 
@@ -57,5 +57,5 @@ JJang Games는 설치와 로그인 없이 브라우저에서 바로 즐기는 �
 
 ## 검색 키워드
 
-- 서비스: 음료내기, 로또번호, 로또번호생성, 라이어게임, 제비뽑기, 무기강화하기, 강화하기, 돌려돌림판, 룰렛, 주사위, 가위바위보, 반사신경, 타이밍캐치, 핀볼, 스도쿠, 빙고, 스투룹테스트
+- 서비스: 음료내기, 로또번호, 로또번호생성, 라이어게임, 제비뽑기, 무기강화하기, 강화하기, 돌려돌림판, 룰렛, 주사위, 반사신경, 타이밍캐치, 핀볼, 스도쿠, 빙고, 스투룹테스트
 - 기술: React Game, Mini Game WebApp, JJang Games, Korean Gamebox, Free Web Games, React Tailwind Project, PWA Game, Vite SPA, Supabase Leaderboard

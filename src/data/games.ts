@@ -1,5 +1,4 @@
 import diceImg from "../assets/dice.webp";
-import rpsImg from "../assets/rps.webp";
 import swallowImg from "../assets/swallow.webp";
 import trackImg from "../assets/track.webp";
 import rouiletteImg from "../assets/roulette.webp"; 
@@ -42,21 +41,20 @@ export const GAME_LIST: GameMeta[] = [
   { id: "roulette", name: "돌려돌림판", path: "/games/roulette", image: rouiletteImg },
 
   { id: "dice", name: "주사위굴리기", path: "/games/dice", image: diceImg },
-  { id: "rock", name: "안내면진거", path: "/games/rock", image: rpsImg },
   { id: "lotto", name: "로또번호생성", path: "/games/lotto", image: lottoImg },
   { id: "bingo", name: "빙고", path: "/games/bingo", image: bingoImg },
-
   { id: "reading", name: "나도아나운서", path: "/games/reading", image: korlangImg },
+
   { id: "card", name: "카드뽑기", path: "/games/card", image: cardImg },
   { id: "catsudoku", name: "색상 스도쿠", path: "/games/catsudoku", emoji: "🐱" },
   { id: "speed", name: "1 to 48", path: "/games/speed", image: to48Img, imageSize: "large" },
-
   { id: "memory", name: "기억력테스트", path: "/games/memory", image: memoryImg },
+
   { id: "math", name: "암산의 달인", path: "/games/math", image: mathImg },
   { id: "namepick", name: "제비뽑기", path: "/games/namepick", image: swallowImg },
   { id: "order", name: "1빠정하기", path: "/games/order", image: trackImg },
-
   { id: "color", name: "스투룹테스트", path: "/games/color", image: colorImg },
+
   { id: "sudoku", name: "스도쿠", path: "/games/sudoku", image: sudokuImg },
 
   // ─── 미노출 (주석 해제 시 노출됨) ───

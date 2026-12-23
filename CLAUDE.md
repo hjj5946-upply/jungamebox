@@ -2,7 +2,7 @@
 
 이 저장소에서 작업할 때 지켜야 할 규칙입니다. 소개는 `README.md`, 상세 설명은 `docs/`에 있습니다.
 
-**JJang Games** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 18종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 2종에만 씁니다.
+**JJang Games** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 17종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 2종에만 씁니다.
 
 | 필요한 정보 | 문서 |
 |---|---|
@@ -143,7 +143,7 @@ npm run preview  # 빌드 결과 실행
 
 | 파일 | 주의 |
 |---|---|
-| `RoulettePage.tsx` | 584줄부터 끝까지 주석 처리된 옛 구현. 참고하거나 되살리지 않음 |
+| `RoulettePage.tsx` | 자주 쓰는 사용자가 있음. 화면이나 도는 느낌이 바뀌는 수정은 먼저 알림. `stepWheel`은 미리 계산과 화면이 함께 쓰므로 고정 간격(`FIXED_DT`)을 유지 |
 | `SudokuPage.tsx`, `CatSudokuPage.tsx`, `NumberGamePage.tsx` | `GameLayout` return이 여러 곳. 함께 확인 |
 | `index.html` | 테마 초기화 키는 `src/lib/theme.ts`, 배경색은 `src/index.css`와 일치해야 함 |
 | `deploy.yml` | `VITE_*` 이름을 바꾸면 함께 수정 |
