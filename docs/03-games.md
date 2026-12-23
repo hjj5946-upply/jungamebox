@@ -19,7 +19,7 @@
 | 1 to 48 | `speed` | NumberGamePage | 1부터 48까지 순서대로 누르기. **전체 TOP 10** |
 | 기억력테스트 | `memory` | MemoryPage | 패드 4·6·8개. 순서를 외워 누르기. 라운드마다 빨라짐 |
 | 암산의 달인 | `math` | MathPage | 60초. 덧셈, 뺄셈, 곱셈. 정답 6개, 16개에서 난이도 상승 |
-| 제비뽑기 | `namepick` | NamePickerPage | 입력한 이름 중 1명 추첨 |
+| 제비뽑기 | `namepick` | NamePickerPage | 최대 40명, 한 번에 1~5명. 제비가 통에서 쪽지를 물어 옴. 뽑힌 사람을 빼고 다시 뽑기 가능 |
 | 1빠정하기 | `order` | RacePage | 2~10명. 레이스로 순위 결정 |
 | 스투룹테스트 | `color` | ColorPage | 글자 내용과 실제 색이 같은지 O/X. 7색 |
 | 스도쿠 | `sudoku` | SudokuPage | 9×9, 난이도 6단계(단서 42~22개, 극한은 22~24개). 입력값 변경 3회 제한 |

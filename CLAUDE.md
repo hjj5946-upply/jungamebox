@@ -11,6 +11,7 @@
 | 콘텐츠 데이터, DB | `docs/04-data-backend.md` |
 | 환경변수, 배포, SEO | `docs/05-build-deploy.md` |
 | **알려진 문제** | `docs/06-code-analysis.md` |
+| **게임 개편 계획과 진행 상황** | `docs/09-game-redesign.md` |
 
 페이지를 고치기 전에 `docs/06-code-analysis.md`에서 그 파일의 알려진 문제를 확인하세요.
 

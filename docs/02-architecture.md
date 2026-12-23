@@ -31,6 +31,8 @@ src/
     pinball/PinballStage.tsx   핀볼 그리기, 카메라
     ladder/ladder.ts           사다리 생성과 경로
     ladder/LadderStage.tsx     사다리 그리기
+    namepick/swallow.ts        제비 그림
+    namepick/NamePickStage.tsx 제비뽑기 통, 쪽지, 제비의 움직임
   data/                        게임 목록, 문항, 단어 등
   lib/                         Supabase, 닉네임 검증, 테마, 이벤트 시각, 셔플, 진동, 물리, 네온 효과
   assets/                      import해서 쓰는 이미지
@@ -83,9 +85,9 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 | 방식 | 사용처 |
 |---|---|
 | GSAP | 무기강화, 카드, 빙고, 1빠정하기, 타이밍캐치, `PixelDrift` |
-| planck-js | 주사위, 로또, 핀볼 |
-| Canvas | 로또, 핀볼, 사다리, `Confetti` |
+| planck-js | 주사위, 로또, 핀볼, 제비뽑기 |
+| Canvas | 로또, 핀볼, 사다리, 제비뽑기, `Confetti` |
 | 자체 물리 + rAF | 돌려돌림판 |
 | CSS 키프레임 | `bounceIn`, `memoryTimeBar`, `scrollArrow` |
 
-주사위, 로또, 핀볼은 고정 시간 간격으로 물리를 계산해 화면 주사율에 영향을 받지 않습니다. 새 물리 연출을 만들 때는 이 방식을 따르세요.
+주사위, 로또, 핀볼, 제비뽑기는 고정 시간 간격으로 물리를 계산해 화면 주사율에 영향을 받지 않습니다. 새 물리 연출을 만들 때는 이 방식을 따르세요.
