@@ -23,7 +23,8 @@ const DIFFICULTY_LABELS: Record<DifficultyKey, string> = {
   extreme: "극한",
 };
 
-// 난이도별 남겨둘 숫자 개수(대략적인 난이도 감만 조절)
+// 난이도별 남겨둘 숫자 개수(대략적인 난이도 감만 조절).
+// 답이 하나뿐이어야 하므로 극한은 이보다 1~2개 많이 남을 수 있다.
 const CLUES_BY_DIFF: Record<DifficultyKey, number> = {
   beginner: 42,
   easy: 38,
@@ -144,29 +145,110 @@ function generateRandomSolution(): number[][] {
   return grid;
 }
 
-// 난이도별 퍼즐 생성 (유일해 보장은 안 하지만 캐주얼용으로는 충분)
-function generateSudoku(diff: DifficultyKey): {
-  puzzle: number[][];
-  solution: number[][];
-} {
-  const solution = generateRandomSolution();
-  const puzzle = cloneGrid(solution);
+// 답이 정확히 하나인지 검사. 후보가 가장 적은 칸부터 채우며 두 번째 답을 찾으면 멈춘다.
+function hasUniqueSolution(puzzle: number[][]): boolean {
+  // 행/열/박스별로 이미 쓴 숫자를 비트로 기록
+  const rows = Array(9).fill(0);
+  const cols = Array(9).fill(0);
+  const boxes = Array(9).fill(0);
+  const empty: Cell[] = [];
 
-  const targetClues = CLUES_BY_DIFF[diff];
-  const indices = shuffleArray(Array.from({ length: 81 }, (_, i) => i));
-  let filled = 81;
-
-  for (const idx of indices) {
-    if (filled <= targetClues) break;
-    const r = Math.floor(idx / 9);
-    const c = idx % 9;
-    if (puzzle[r][c] !== 0) {
-      puzzle[r][c] = 0;
-      filled--;
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      const v = puzzle[r][c];
+      if (v === 0) {
+        empty.push({ row: r, col: c });
+        continue;
+      }
+      rows[r] |= 1 << v;
+      cols[c] |= 1 << v;
+      boxes[Math.floor(r / 3) * 3 + Math.floor(c / 3)] |= 1 << v;
     }
   }
 
-  return { puzzle, solution };
+  let found = 0;
+
+  const search = (left: number) => {
+    if (left === 0) {
+      found++;
+      return;
+    }
+
+    let best = -1;
+    let bestMask = 0;
+    let bestCount = 10;
+    for (let i = 0; i < left; i++) {
+      const { row, col } = empty[i];
+      const box = Math.floor(row / 3) * 3 + Math.floor(col / 3);
+      const mask = ~(rows[row] | cols[col] | boxes[box]) & 0b1111111110;
+      let count = 0;
+      for (let m = mask; m; m &= m - 1) count++;
+      if (count < bestCount) {
+        best = i;
+        bestMask = mask;
+        bestCount = count;
+        if (count <= 1) break;
+      }
+    }
+    if (bestCount === 0) return;
+
+    // 고른 칸을 끝으로 보내 탐색 대상에서 빼고, 끝나면 되돌린다
+    const cell = empty[best];
+    empty[best] = empty[left - 1];
+    empty[left - 1] = cell;
+    const { row, col } = cell;
+    const box = Math.floor(row / 3) * 3 + Math.floor(col / 3);
+
+    for (let m = bestMask; m && found < 2; m &= m - 1) {
+      const bit = m & -m;
+      rows[row] |= bit;
+      cols[col] |= bit;
+      boxes[box] |= bit;
+      search(left - 1);
+      rows[row] ^= bit;
+      cols[col] ^= bit;
+      boxes[box] ^= bit;
+    }
+
+    empty[left - 1] = empty[best];
+    empty[best] = cell;
+  };
+
+  search(empty.length);
+  return found === 1;
+}
+
+// 목표 개수까지 못 지우면 새 정답으로 다시 시도하는 최대 횟수
+const MAX_ATTEMPTS = 12;
+
+// 난이도별 퍼즐 생성. 답이 하나로 유지되는 칸만 지운다.
+function generateSudoku(diff: DifficultyKey): number[][] {
+  const targetClues = CLUES_BY_DIFF[diff];
+  let best: number[][] = [];
+  let bestFilled = 82;
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const puzzle = generateRandomSolution();
+    let filled = 81;
+
+    for (const idx of shuffleArray(Array.from({ length: 81 }, (_, i) => i))) {
+      if (filled <= targetClues) break;
+      const r = Math.floor(idx / 9);
+      const c = idx % 9;
+      const value = puzzle[r][c];
+      puzzle[r][c] = 0;
+      if (hasUniqueSolution(puzzle)) filled--;
+      else puzzle[r][c] = value;
+    }
+
+    if (filled < bestFilled) {
+      best = puzzle;
+      bestFilled = filled;
+    }
+    if (bestFilled <= targetClues) break;
+  }
+
+  return best;
 }
 
 // 현재 상태에서 규칙 위반 여부 체크
@@ -247,21 +329,20 @@ function isBoardComplete(board: number[][]): boolean {
 export default function SudokuPage() {
   const [difficulty, setDifficulty] = useState<DifficultyKey | null>(null);
   const [basePuzzle, setBasePuzzle] = useState<number[][] | null>(null);
-  const [solution, setSolution] = useState<number[][] | null>(null);
   const [board, setBoard] = useState<number[][] | null>(null);
   const [selected, setSelected] = useState<Cell | null>(null);
-  const [invalidMap, setInvalidMap] = useState<boolean[][]>(() =>
-    Array.from({ length: 9 }, () => Array(9).fill(false))
-  );
-  const [isCorrectSolution, setIsCorrectSolution] = useState<boolean | null>(
-    null
-  );
-
   // 🔥 숫자 변경(기존 값 있는 칸 수정/삭제) 횟수
   const [changeCount, setChangeCount] = useState(0);
   const MAX_CHANGES = 3;
 
-  const isReady = difficulty !== null && basePuzzle && solution && board;
+  const isReady = difficulty !== null && basePuzzle && board;
+
+  // 규칙 위반 / 클리어 여부는 보드에서 바로 계산한다.
+  // 빈칸 없이 규칙을 지켰으면 정답이다. (저장해 둔 답과 비교하지 않는다)
+  const invalidMap = board ? getInvalidMap(board) : null;
+  const isComplete = board !== null && isBoardComplete(board);
+  const isSolved =
+    isComplete && invalidMap !== null && !invalidMap.some((row) => row.includes(true));
 
   const isCellFixed = (row: number, col: number): boolean => {
     if (!basePuzzle) return false;
@@ -269,14 +350,11 @@ export default function SudokuPage() {
   };
 
   const startNewGame = (diff: DifficultyKey) => {
-    const { puzzle, solution } = generateSudoku(diff);
+    const puzzle = generateSudoku(diff);
     setDifficulty(diff);
     setBasePuzzle(puzzle);
-    setSolution(solution);
     setBoard(cloneGrid(puzzle));
     setSelected(null);
-    setInvalidMap(getInvalidMap(puzzle));
-    setIsCorrectSolution(null);
     setChangeCount(0); // 변경 기회 초기화
   };
 
@@ -286,104 +364,17 @@ export default function SudokuPage() {
     startNewGame(difficulty);
   };
 
-  // 키보드 입력
-  useEffect(() => {
-    if (!isReady || !board || !basePuzzle) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!selected) return;
-      const { row, col } = selected;
-      if (isCellFixed(row, col)) return;
-
-      // 현재 값
-      const current = board[row][col];
-
-      // 숫자 입력
-      if (e.key >= "1" && e.key <= "9") {
-        const num = Number(e.key);
-        if (current === num) return;
-
-        const isChange = current !== 0; // 기존 숫자에서 바꾸는 경우만 카운트
-        if (isChange) {
-          if (changeCount >= MAX_CHANGES) {
-            failAndRestartIfNeeded();
-            return;
-          }
-          setChangeCount((prev) => prev + 1);
-        }
-
-        setBoard((prev) => {
-          if (!prev) return prev;
-          const next = cloneGrid(prev);
-          next[row][col] = num;
-          return next;
-        });
-      }
-      // 삭제
-      else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0") {
-        if (current === 0) return;
-
-        const isChange = current !== 0; // 숫자 지우는 것도 변경으로 취급
-        if (isChange) {
-          if (changeCount >= MAX_CHANGES) {
-            failAndRestartIfNeeded();
-            return;
-          }
-          setChangeCount((prev) => prev + 1);
-        }
-
-        setBoard((prev) => {
-          if (!prev) return prev;
-          const next = cloneGrid(prev);
-          next[row][col] = 0;
-          return next;
-        });
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selected, isReady, board, basePuzzle, changeCount, difficulty]);
-
-  // 보드 변경 시마다 규칙 위반 / 클리어 상태 체크
-  useEffect(() => {
-    if (!board || !solution) return;
-
-    const invalid = getInvalidMap(board);
-    setInvalidMap(invalid);
-
-    if (isBoardComplete(board)) {
-      let correct = true;
-      for (let r = 0; r < 9; r++) {
-        for (let c = 0; c < 9; c++) {
-          if (board[r][c] !== solution[r][c]) {
-            correct = false;
-            break;
-          }
-        }
-        if (!correct) break;
-      }
-      setIsCorrectSolution(correct);
-    } else {
-      setIsCorrectSolution(null);
-    }
-  }, [board, solution]);
-
-  const handleCellClick = (row: number, col: number) => {
-    if (!board) return;
-    setSelected({ row, col });
-  };
-
-  const handleNumberClick = (num: number) => {
-    if (!selected || !board) return;
+  // 선택한 칸에 숫자를 넣는다. 0 이면 지우기. (숫자 패드와 키보드가 함께 사용)
+  const inputValue = (num: number) => {
+    if (!selected || !board || isSolved) return;
     const { row, col } = selected;
     if (isCellFixed(row, col)) return;
 
     const current = board[row][col];
     if (current === num) return;
 
-    const isChange = current !== 0;
-    if (isChange) {
+    // 이미 넣은 숫자를 바꾸거나 지우는 경우만 카운트
+    if (current !== 0) {
       if (changeCount >= MAX_CHANGES) {
         failAndRestartIfNeeded();
         return;
@@ -391,57 +382,39 @@ export default function SudokuPage() {
       setChangeCount((prev) => prev + 1);
     }
 
-    setBoard((prev) => {
-      if (!prev) return prev;
-      const next = cloneGrid(prev);
-      next[row][col] = num;
-      return next;
-    });
+    const next = cloneGrid(board);
+    next[row][col] = num;
+    setBoard(next);
   };
 
-  const handleErase = () => {
-    if (!selected || !board) return;
-    const { row, col } = selected;
-    if (isCellFixed(row, col)) return;
+  // 키보드 입력. 항상 최신 inputValue 를 쓰도록 렌더마다 다시 등록한다.
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key >= "1" && e.key <= "9") inputValue(Number(e.key));
+      else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0") inputValue(0);
+    };
 
-    const current = board[row][col];
-    if (current === 0) return;
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  });
 
-    const isChange = current !== 0;
-    if (isChange) {
-      if (changeCount >= MAX_CHANGES) {
-        failAndRestartIfNeeded();
-        return;
-      }
-      setChangeCount((prev) => prev + 1);
-    }
-
-    setBoard((prev) => {
-      if (!prev) return prev;
-      const next = cloneGrid(prev);
-      next[row][col] = 0;
-      return next;
-    });
+  const handleCellClick = (row: number, col: number) => {
+    if (!board) return;
+    setSelected({ row, col });
   };
 
   const handleReset = () => {
     if (!basePuzzle) return;
-    const newPuzzle = cloneGrid(basePuzzle);
-    setBoard(newPuzzle);
+    setBoard(cloneGrid(basePuzzle));
     setSelected(null);
-    setInvalidMap(getInvalidMap(newPuzzle));
-    setIsCorrectSolution(null);
     setChangeCount(0); // 현재 판 다시 시작 → 변경 기회 초기화
   };
 
   const handleChangeDifficulty = () => {
     setDifficulty(null);
     setBasePuzzle(null);
-    setSolution(null);
     setBoard(null);
     setSelected(null);
-    setInvalidMap(Array.from({ length: 9 }, () => Array(9).fill(false)));
-    setIsCorrectSolution(null);
     setChangeCount(0);
   };
 
@@ -499,7 +472,7 @@ export default function SudokuPage() {
         <section className="rounded-lg border border-slate-700 bg-slate-800/80 p-3 text-[11px]">
           <div className="mb-2 flex items-center justify-between">
             <div>
-              <div className="text-xs font-semibold text-emerald-300">
+              <div className="text-xs font-semibold text-emerald-500">
                 난이도: {difficulty ? DIFFICULTY_LABELS[difficulty] : "-"}
               </div>
               <div className="mt-1 text-[10px] text-slate-300">
@@ -520,19 +493,19 @@ export default function SudokuPage() {
             </button>
           </div>
 
-          {isCorrectSolution === null && (
+          {!isComplete && (
             <p className="text-slate-300">
               스도쿠 규칙에 맞게 숫자를 채워 넣어 보세요.
             </p>
           )}
-          {isCorrectSolution === false && (
+          {isComplete && !isSolved && (
             <p className="text-rose-400">
               모든 칸이 채워졌지만 정답이 아닙니다. 빨간 칸을 중심으로 다시
               확인해 보세요.
             </p>
           )}
-          {isCorrectSolution === true && (
-            <p className="text-emerald-400">
+          {isSolved && (
+            <p className="text-emerald-500">
               🎉 정답입니다! 스도쿠를 모두 완성했어요.
             </p>
           )}
@@ -548,23 +521,26 @@ export default function SudokuPage() {
                     const fixed = isCellFixed(r, c);
                     const selectedCell =
                       selected?.row === r && selected?.col === c;
-                    const invalid = invalidMap[r][c];
+                    const invalid = invalidMap![r][c];
 
                     const sameRowOrCol =
                       selected && (selected.row === r || selected.col === c);
-                    const rowColHighlightClasses = sameRowOrCol
-                      ? "bg-slate-500/70"
-                      : "";
-
                     const baseClasses =
                       "flex items-center justify-center border border-slate-700 cursor-pointer select-none text-base sm:text-lg";
-                    const fixedClasses = fixed
-                      ? "bg-slate-800 text-slate-100 font-semibold"
-                      : "bg-slate-950 text-slate-100";
+                    // 배경은 하나만 고른다. 겹쳐 쓰면 CSS 순서에 따라 오류 표시가 가려진다.
+                    const bgClass = invalid
+                      ? "bg-rose-500/50"
+                      : sameRowOrCol
+                      ? "bg-slate-500/70"
+                      : fixed
+                      ? "bg-slate-800"
+                      : "bg-slate-950";
+                    const textClasses = fixed
+                      ? "text-slate-100 font-semibold"
+                      : "text-slate-100";
                     const selectedClasses = selectedCell
                       ? "ring-2 ring-emerald-400 z-10"
                       : "";
-                    const invalidClasses = invalid ? "bg-rose-900/60" : "";
 
                     const thickBorderClasses = [
                       r % 3 === 0 ? "border-t-2 border-t-slate-300" : "",
@@ -578,7 +554,7 @@ export default function SudokuPage() {
                         key={`${r}-${c}`}
                         type="button"
                         onClick={() => handleCellClick(r, c)}
-                        className={`${baseClasses} ${fixedClasses} ${rowColHighlightClasses} ${selectedClasses} ${invalidClasses} ${thickBorderClasses}`}
+                        className={`${baseClasses} ${bgClass} ${textClasses} ${selectedClasses} ${thickBorderClasses}`}
                       >
                         {value !== 0 ? value : ""}
                       </button>
@@ -600,7 +576,7 @@ export default function SudokuPage() {
               <button
                 key={num}
                 type="button"
-                onClick={() => handleNumberClick(num)}
+                onClick={() => inputValue(num)}
                 className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-100 shadow-sm transition hover:bg-slate-700"
               >
                 {num}
@@ -608,7 +584,7 @@ export default function SudokuPage() {
             ))}
             <button
               type="button"
-              onClick={handleErase}
+              onClick={() => inputValue(0)}
               className="col-span-2 rounded-md bg-slate-700 px-3 py-2 text-xs font-semibold text-slate-100 shadow-sm transition hover:bg-slate-600"
             >
               지우기

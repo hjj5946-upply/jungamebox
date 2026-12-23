@@ -2,7 +2,6 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import PixelDrift, { PixelDriftBackdrop } from "./components/PixelDrift";
 import HomePage from "./pages/HomePage";
 import DicePage from "./pages/DicePage";
-import TimerPage from "./pages/TimerPage";
 import RockPaperScissorsPage from "./pages/RockPaperScissorsPage";
 import NamePickerPage from "./pages/NamePickerPage";
 import RacePage from "./pages/RacePage";
@@ -14,7 +13,6 @@ import BingoPage from "./pages/BingoPage";
 import TimingPage from "./pages/TimingPage";
 import StrengthPage from "./pages/StrengthPage";
 import QuizPage from "./pages/QuizPage";
-import WisesayPage from "./pages/WisesayPage";
 import ReadingPage from "./pages/ReadingPage";
 import Terms from "./pages/Terms";
 import IfElsePage from "./pages/IfElsePage";
@@ -57,7 +55,6 @@ export default function App() {
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/games/dice" element={<DicePage />} />
-              <Route path="/games/timer" element={<TimerPage />} />
               <Route path="/games/rock" element={<RockPaperScissorsPage />} />
               <Route path="/games/namepick" element={<NamePickerPage />} />
               <Route path="/games/order" element={<RacePage />} />
@@ -69,7 +66,6 @@ export default function App() {
               <Route path="/games/timing" element={<TimingPage />} />
               <Route path="/games/str" element={<StrengthPage />} />
               <Route path="/games/quiz" element={<QuizPage />} />
-              <Route path="/games/wisesay" element={<WisesayPage />} />
               <Route path="/games/reading" element={<ReadingPage />} />
               <Route path="/games/ifelse" element={<IfElsePage />} />
               <Route path="/games/liar" element={<LiarPage />} />

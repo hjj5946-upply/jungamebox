@@ -39,7 +39,7 @@
 | 항목 | 상태 |
 |---|---|
 | title, description, canonical, OG, Twitter, JSON-LD | `index.html`에 한 벌. 모든 라우트가 같은 값을 사용 |
-| `sitemap.xml` | 홈, 노출 게임 23종, 약관(25개 URL) |
+| `sitemap.xml` | 홈, 노출 게임 20종, 약관(22개 URL) |
 | `robots.txt`, 검색엔진 소유 확인 | 있음 |
 | 아이콘 | `favicon.svg/png/ico`, `apple-touch-icon.png`, `icon-192/512.png` 모두 있음 |
 | `manifest.json` | 있음. 서비스 워커가 없어 오프라인에서는 동작하지 않음 |

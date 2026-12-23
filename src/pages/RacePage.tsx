@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import GameLayout from "../layouts/GameLayout";
 import { gsap } from "gsap";
+import { shuffle } from "../lib/shuffle";
 
 // 이미지 import (경로는 기존과 동일하게 유지)
 import stamp1 from "../assets/stamp1.webp";
@@ -27,16 +28,42 @@ type Racer = {
 
 const racerImages = [stamp1, stamp2, stamp3, stamp4, stamp5, stamp6, stamp7, stamp8, stamp9, stamp10];
 
+// 레이스를 한 스텝(50ms) 진행한 결과를 반환한다
+function advanceRace(prev: Racer[]): Racer[] {
+  const updated = prev.map((racer) => {
+    if (racer.finishOrder !== null) return racer;
+    // 매 스텝 속도에 약간의 노이즈를 준다
+    const jitter = (Math.random() - 0.5) * 0.5;
+    return { ...racer, position: racer.position + racer.speed + jitter };
+  });
+
+  // 같은 스텝에 여럿이 들어오면 더 멀리 간 쪽이 앞 순위
+  const finishedCount = updated.filter((r) => r.finishOrder !== null).length;
+  const newFinisherIds = updated
+    .filter((r) => r.position >= 100 && r.finishOrder === null)
+    .sort((a, b) => b.position - a.position)
+    .map((r) => r.id);
+
+  return updated.map((r) => {
+    const index = newFinisherIds.indexOf(r.id);
+    return index === -1 ? r : { ...r, position: 100, finishOrder: finishedCount + index + 1 };
+  });
+}
+
 export default function RacePage() {
   const [step, setStep] = useState<Step>("select-count");
   const [playerCount, setPlayerCount] = useState(0);
   const [racers, setRacers] = useState<Racer[]>([]);
   const [countdown, setCountdown] = useState(3);
-  const raceIntervalRef = useRef<number | null>(null);
-  const scope = useRef(null);
+  const scope = useRef<HTMLDivElement>(null);
+
+  const isRacing = step === "racing";
+  const hasWinner = isRacing && racers.some((r) => r.finishOrder !== null);
+  const isRaceOver = isRacing && racers.every((r) => r.finishOrder !== null);
 
   // 1. 단계 전환 시 애니메이션
   useLayoutEffect(() => {
+    if (!scope.current?.querySelector(".fade-in-element")) return;
     const ctx = gsap.context(() => {
       gsap.from(".fade-in-element", {
         y: 20,
@@ -59,17 +86,38 @@ export default function RacePage() {
         const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
         return () => clearTimeout(timer);
       } else {
-        setTimeout(() => {
-          setStep("racing");
-          startRace();
-        }, 500);
+        const timer = setTimeout(() => setStep("racing"), 500);
+        return () => clearTimeout(timer);
       }
     }
   }, [step, countdown]);
 
+  // 3. 레이스 진행. 전원 도착하거나 화면을 떠나면 멈춘다.
+  useEffect(() => {
+    if (!isRacing || isRaceOver) return;
+    const interval = setInterval(() => setRacers(advanceRace), 50);
+    return () => clearInterval(interval);
+  }, [isRacing, isRaceOver]);
+
+  // 4. 1등 진입 시 쾌감 연출
+  useEffect(() => {
+    if (!hasWinner) return;
+    const tween = gsap.to(".race-track-container", { x: 5, yoyo: true, repeat: 5, duration: 0.05 });
+    return () => {
+      tween.kill();
+    };
+  }, [hasWinner]);
+
+  // 5. 전원 도착 후 잠시 보여주고 결과로 이동
+  useEffect(() => {
+    if (!isRaceOver) return;
+    const timer = setTimeout(() => setStep("result"), 1200);
+    return () => clearTimeout(timer);
+  }, [isRaceOver]);
+
   const handleCountSelect = (count: number) => {
     setPlayerCount(count);
-    const shuffledImages = [...racerImages].sort(() => Math.random() - 0.5);
+    const shuffledImages = shuffle(racerImages);
     const newRacers = Array.from({ length: count }, (_, i) => ({
       id: i,
       name: "",
@@ -102,52 +150,11 @@ export default function RacePage() {
     setStep("countdown");
   };
 
-  const startRace = () => {
-    raceIntervalRef.current = window.setInterval(() => {
-      setRacers((prev) => {
-        let updated = prev.map((racer) => {
-          if (racer.finishOrder !== null) return racer;
-          // 매 프레임 속도에 약간의 노이즈를 줘서 역전이 빈번하게 발생하도록 함
-          const jitter = (Math.random() - 0.5) * 0.5;
-          return { ...racer, position: racer.position + racer.speed + jitter };
-        });
-
-        const newFinishers = updated
-          .filter((r) => r.position >= 100 && r.finishOrder === null)
-          .sort((a, b) => b.position - a.position);
-
-        const maxOrder = Math.max(0, ...updated.map((r) => r.finishOrder || 0));
-
-        newFinishers.forEach((finisher, index) => {
-          const racerIndex = updated.findIndex((r) => r.id === finisher.id);
-          if (racerIndex !== -1) {
-            updated[racerIndex] = {
-              ...updated[racerIndex],
-              position: 100,
-              finishOrder: maxOrder + index + 1,
-            };
-            // 1등 진입 시 쾌감 연출
-            if (maxOrder + index + 1 === 1) {
-              gsap.to(".race-track-container", { x: 5, yoyo: true, repeat: 5, duration: 0.05 });
-            }
-          }
-        });
-
-        if (updated.every((r) => r.finishOrder !== null)) {
-          if (raceIntervalRef.current) clearInterval(raceIntervalRef.current);
-          setTimeout(() => setStep("result"), 1200);
-        }
-        return updated;
-      });
-    }, 50);
-  };
-
   const reset = () => {
     setStep("select-count");
     setPlayerCount(0);
     setRacers([]);
     setCountdown(3);
-    if (raceIntervalRef.current) clearInterval(raceIntervalRef.current);
   };
 
   return (
@@ -210,10 +217,11 @@ export default function RacePage() {
 
         {/* 4단계: 레이싱 */}
         {step === "racing" && (
-          <div className="flex-1 flex flex-col justify-center gap-2 py-4 px-2 race-track-container">
+          <div className="flex-1 min-h-0 flex flex-col justify-center gap-2 py-4 px-2 race-track-container">
             {racers.map((racer) => (
-              <div key={racer.id} className="relative group">
-                <div className="h-14 bg-slate-900/80 rounded-full relative border border-slate-700 shadow-inner">
+              // 인원이 많고 화면이 낮으면 레인이 줄어들어 전원이 한 화면에 보인다
+              <div key={racer.id} className="relative group flex-1 min-h-0 max-h-14">
+                <div className="h-full bg-slate-900/80 rounded-full relative border border-slate-700 shadow-inner">
                   {/* 피니시 라인 */}
                   <div className="absolute right-8 top-0 bottom-0 w-4 bg-[repeating-linear-gradient(45deg,#000,#000_5px,#fff_5px,#fff_10px)] opacity-30"></div>
                   
@@ -222,9 +230,9 @@ export default function RacePage() {
                     className="absolute top-0 bottom-0 flex items-center transition-all duration-75"
                     style={{ left: `${Math.min(racer.position, 88)}%` }}
                   >
-                    <div className="relative">
-                      <img src={racer.image} alt={racer.name} className="w-10 h-10 object-contain drop-shadow-[0_0_8px_rgba(255,255,255,0.3)]" />
-                      <div className="absolute -top-6 left-1/2 -translate-x-1/2 bg-white text-black text-[10px] px-1.5 py-0.5 rounded-md font-bold whitespace-nowrap">
+                    <div className="relative flex h-full items-center">
+                      <img src={racer.image} alt={racer.name} className="w-10 h-full max-h-10 object-contain drop-shadow-[0_0_8px_rgba(255,255,255,0.3)]" />
+                      <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-white text-black text-[10px] px-1.5 py-0.5 rounded-md font-bold whitespace-nowrap">
                         {racer.name}
                       </div>
                     </div>
@@ -275,7 +283,7 @@ export default function RacePage() {
                       <img src={racer.image} alt="winner" className="w-12 h-12 object-contain" />
                       <div className="flex-1">
                         <div className={`${medalText} text-xl font-bold drop-shadow-sm`}>{racer.name}</div>
-                        {isLast && <div className="text-black/60 text-xs font-bold mt-0.5 animate-pulse">응 너 꼴찌 ㅋㅋ</div>}
+                        {isLast && <div className={`${medalText} opacity-70 text-xs font-bold mt-0.5 animate-pulse`}>응 너 꼴찌 ㅋㅋ</div>}
                       </div>
                       {isFirst && <span className="text-2xl">👑</span>}
                     </div>

@@ -26,8 +26,8 @@ src/
     Logo.tsx, LogoMark.tsx     mainlogo.svg에서 만든 인라인 SVG
     *LeaderboardPanel.tsx      랭킹 패널 2종
     pinball/PinballCanvas.tsx  핀볼 물리와 그리기
-  data/                        게임 목록, 문항, 명언 등
-  lib/                         Supabase, 닉네임 검증, 테마, 이벤트 시각
+  data/                        게임 목록, 문항, 단어 등
+  lib/                         Supabase, 닉네임 검증, 테마, 이벤트 시각, 셔플
   assets/                      import해서 쓰는 이미지
 supabase/speed_scores.sql      1 to 48 랭킹 스키마
 ```
@@ -81,6 +81,5 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 | Canvas | 로또, 핀볼, `Confetti` |
 | 자체 물리 + rAF | 돌려돌림판 |
 | CSS 키프레임 | `bounceIn`, `memoryTimeBar`, `scrollArrow` |
-| Web Audio | 타이머 비프음 |
 
 주사위와 로또는 고정 시간 간격으로 물리를 계산해 화면 주사율에 영향을 받지 않습니다. 새 물리 연출을 만들 때는 이 방식을 따르세요. 핀볼은 아직 프레임마다 한 스텝씩 계산합니다.

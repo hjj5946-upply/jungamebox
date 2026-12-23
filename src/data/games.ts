@@ -1,4 +1,3 @@
-import timer from "../assets/timer.webp";
 import diceImg from "../assets/dice.webp";
 import rpsImg from "../assets/rps.webp";
 import swallowImg from "../assets/swallow.webp";
@@ -11,11 +10,10 @@ import quizImg from "../assets/quiz.webp";
 import to48Img from "../assets/1to48.webp";
 import swordImg from "../assets/sword.webp";
 import timingImg from "../assets/timing.webp";
-import wisesayImg from "../assets/wisesay.webp";
 import korlangImg from "../assets/korlang.webp";
 // import ladderImg from "../assets/ladder.webp";
 // import telepathyImg from "../assets/telepathy.webp";
-import liarImg from "../assets/liar.webp";
+// import liarImg from "../assets/liar.webp";
 import memoryImg from "../assets/memory.webp";
 import colorImg from "../assets/color.webp";
 // import versusImg from "../assets/versus.webp";
@@ -56,16 +54,12 @@ export const GAME_LIST: GameMeta[] = [
 
   { id: "memory", name: "기억력테스트", path: "/games/memory", image: memoryImg },
   { id: "math", name: "암산의 달인", path: "/games/math", image: mathImg },
-  { id: "liar", name: "라이어게임", path: "/games/liar", image: liarImg },
   { id: "namepick", name: "제비뽑기", path: "/games/namepick", image: swallowImg },
-
   { id: "order", name: "1빠정하기", path: "/games/order", image: trackImg },
+
   { id: "quiz", name: "퀴즈퀴즈", path: "/games/quiz", image: quizImg },
   { id: "ifelse", name: "만약에..", path: "/games/ifelse", image: ifelseImg },
   { id: "color", name: "스투룹테스트", path: "/games/color", image: colorImg },
-
-  { id: "timer", name: "타이머", path: "/games/timer", image: timer },
-  { id: "wisesay", name: "명언 모음집", path: "/games/wisesay", image: wisesayImg },
   { id: "sudoku", name: "스도쿠", path: "/games/sudoku", image: sudokuImg },
 
   // ─── 미노출 (주석 해제 시 노출됨) ───
@@ -73,6 +67,7 @@ export const GAME_LIST: GameMeta[] = [
   // 원하는 위치에 노출하려면 위 목록의 해당 자리로 옮길 것.
   //
   // 라우트·구현 있음 → 주석만 풀면 바로 동작:
+  // { id: "liar", name: "라이어게임", path: "/games/liar", image: liarImg },
   // { id: "pinball", name: "핀볼룰렛", path: "/games/pinball", image: pinballImg },
   // { id: "ladder", name: "사다리타기", path: "/games/ladder", image: ladderImg },
   //

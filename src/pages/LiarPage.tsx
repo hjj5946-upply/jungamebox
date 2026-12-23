@@ -1,9 +1,33 @@
 import { useMemo, useState } from "react";
 import GameLayout from "../layouts/GameLayout";
 import { CATEGORIES, WORDS, getMeta } from "../data/liarData";
-import { Shuffle, UsersRound, ChevronRight, Eye, CheckCircle2 } from "lucide-react";
+import { Shuffle, UsersRound, ChevronRight, Eye, CheckCircle2, RotateCcw } from "lucide-react";
 
-type Stage = "players" | "category" | "view" | "reveal";
+type Stage = "players" | "category" | "view" | "discuss" | "reveal";
+
+const STEPS: { key: Stage; label: string }[] = [
+  { key: "players", label: "참가자" },
+  { key: "category", label: "주제" },
+  { key: "view", label: "확인" },
+  { key: "discuss", label: "토론" },
+  { key: "reveal", label: "정답" },
+];
+
+// 상단 단계 표시(간단 스텝퍼)
+function Stepper({ stage }: { stage: Stage }) {
+  const idx = STEPS.findIndex(s => s.key === stage);
+  return (
+    <ol className="flex items-center justify-center gap-2 text-xs text-slate-300 mb-4">
+      {STEPS.map((s, i) => (
+        <li key={s.key} className="flex items-center gap-1 whitespace-nowrap">
+          <span className={`w-5 h-5 grid place-items-center rounded-full 
+            ${i <= idx ? "bg-amber-500 text-black" : "bg-slate-700 text-slate-300"}`}>{i+1}</span>
+          <span className={`${i <= idx ? "text-slate-100" : ""}`}>{s.label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export default function LiarPage() {
   const [stage, setStage] = useState<Stage>("players");
@@ -42,8 +66,14 @@ export default function LiarPage() {
       setCurrentPlayer(p => p + 1);
       setIsRevealed(false);
     } else {
-      setStage("reveal");
+      // 제시어는 토론이 끝난 뒤 직접 공개한다
+      setStage("discuss");
     }
+  };
+
+  const revealAnswer = () => {
+    // 휴대폰을 돌려 보는 게임이라 실수로 눌러 공개되는 것을 막는다
+    if (confirm("토론이 끝났나요?\n라이어와 제시어를 공개합니다.")) setStage("reveal");
   };
 
   const resetAll = () => {
@@ -56,33 +86,10 @@ export default function LiarPage() {
     setIsRevealed(false);
   };
 
-  // 상단 단계 표시(간단 스텝퍼)
-  const Stepper = () => {
-    const steps: { key: Stage; label: string }[] = [
-      { key: "players", label: "참가자" },
-      { key: "category", label: "카테고리" },
-      { key: "view", label: "단어보기" },
-      { key: "reveal", label: "정답" },
-    ];
-    const idx = steps.findIndex(s => s.key === stage);
-    return (
-      <ol className="flex items-center justify-center gap-3 text-xs text-slate-300 mb-4">
-        {steps.map((s, i) => (
-          <li key={s.key} className="flex items-center gap-2">
-            <span className={`w-6 h-6 grid place-items-center rounded-full 
-              ${i <= idx ? "bg-amber-500 text-white" : "bg-slate-700 text-slate-300"}`}>{i+1}</span>
-            <span className={`${i <= idx ? "text-slate-100" : ""}`}>{s.label}</span>
-            {i < steps.length - 1 && <span className="opacity-50">›</span>}
-          </li>
-        ))}
-      </ol>
-    );
-  };
-
   return (
     <GameLayout title="라이어 게임">
       <div className="mt-4 flex flex-col items-center">
-        <Stepper />
+        <Stepper stage={stage} />
 
         {stage === "players" && (
           <div className="w-full">
@@ -216,7 +223,7 @@ export default function LiarPage() {
                     onClick={nextPlayer}
                     className="mt-6 inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold shadow-md"
                   >
-                    <ChevronRight size={18} /> 다음 참가자
+                    <ChevronRight size={18} /> {currentPlayer < playerCount ? "다음 참가자" : "토론 시작"}
                   </button>
                 </div>
               </div>
@@ -224,7 +231,7 @@ export default function LiarPage() {
           </div>
         )}
 
-        {stage === "reveal" && (
+        {stage === "discuss" && (
           <div className="w-full">
             <header className="mb-3 text-center">
               <h2 className="text-base font-semibold text-slate-100">모두 확인 완료!</h2>
@@ -232,18 +239,53 @@ export default function LiarPage() {
             </header>
 
             <div className="mx-auto max-w-sm">
-              <div className="rounded-2xl bg-gradient-to-br from-slate-800 to-slate-900 p-6 shadow-lg ring-1 ring-slate-700 text-center">
-                <div className="text-[12px] text-slate-400 mb-1">정답</div>
-                <div className="text-2xl font-extrabold text-slate-100">{selectedCategory} · {word}</div>
-                <div className="mt-4 text-xs text-slate-400">라운드 종료 후 “새 게임”으로 재시작</div>
+              <div className="rounded-2xl bg-slate-800 p-6 shadow-lg ring-1 ring-slate-700 text-center">
+                <div className="text-3xl mb-2">🕵️</div>
+                <p className="text-lg font-bold text-slate-100">주제: {selectedCategory}</p>
+                <p className="mt-2 text-sm text-slate-300">
+                  한 명씩 제시어를 설명한 뒤 라이어를 지목하세요.
+                </p>
+              </div>
+
+              <div className="mt-6 flex justify-center">
+                <button
+                  onClick={revealAnswer}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-black font-semibold shadow-md"
+                >
+                  <Eye size={18} /> 라이어와 제시어 공개
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {stage === "reveal" && (
+          <div className="w-full">
+            <header className="mb-3 text-center">
+              <h2 className="text-base font-semibold text-slate-100">결과 공개</h2>
+            </header>
+
+            <div className="mx-auto max-w-sm">
+              <div className="rounded-2xl bg-slate-800 p-6 shadow-lg ring-1 ring-slate-700 text-center">
+                <div className="text-[12px] text-slate-400 mb-1">라이어</div>
+                <div className="text-2xl font-extrabold text-amber-500">🤫 {liarIndex! + 1}번째 참가자</div>
+                <div className="mt-5 text-[12px] text-slate-400 mb-1">제시어 ({selectedCategory})</div>
+                <div className="text-2xl font-extrabold text-slate-100">{word}</div>
               </div>
 
               <div className="mt-6 flex justify-center gap-2">
                 <button
                   onClick={resetAll}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold shadow-md"
+                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold shadow-md"
                 >
                   <CheckCircle2 size={18} /> 새 게임
+                </button>
+                {/* 인원과 주제는 그대로, 제시어와 라이어만 다시 뽑는다 */}
+                <button
+                  onClick={startGame}
+                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-black font-semibold shadow-md"
+                >
+                  <RotateCcw size={18} /> 한 판 더
                 </button>
               </div>
             </div>

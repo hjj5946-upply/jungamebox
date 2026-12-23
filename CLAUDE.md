@@ -2,7 +2,7 @@
 
 이 저장소에서 작업할 때 지켜야 할 규칙입니다. 소개는 `README.md`, 상세 설명은 `docs/`에 있습니다.
 
-**J GameBox** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 23종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 2종에만 씁니다.
+**J GameBox** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 20종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 2종에만 씁니다.
 
 | 필요한 정보 | 문서 |
 |---|---|
@@ -33,7 +33,7 @@ npm run preview  # 빌드 결과 실행
 
 - 개발 환경은 Windows / PowerShell입니다.
 - 테스트 프레임워크가 없습니다. 코드를 고치면 **최소 `npm run build`를 통과**시키고 바뀐 화면을 직접 확인합니다.
-- 린트에는 기존 오류 5건, 경고 7건이 있습니다(2026-12-23). 새로 늘리지 않습니다.
+- 린트에는 기존 오류 3건, 경고 5건이 있습니다(2026-12-23). 새로 늘리지 않습니다.
 - 화면을 고치면 다크·라이트 테마와 320px 폭을 확인합니다.
 
 ## 구조 규칙
@@ -65,11 +65,11 @@ npm run preview  # 빌드 결과 실행
 - `setTimeout`, `setInterval`, `requestAnimationFrame`은 **언마운트 때 반드시 해제**합니다.
 - 타이머 콜백에서 오래된 state를 쓰지 않습니다. 최신 값은 ref나 함수형 갱신으로 읽습니다.
 - state 갱신 함수 안에서 `alert`, 다른 `setState`, 타이머 시작 같은 부수 효과를 실행하지 않습니다.
-- 셔플은 Fisher–Yates를 씁니다. `sort(() => Math.random() - 0.5)`는 결과가 치우칩니다.
+- 셔플은 `src/lib/shuffle.ts`의 `shuffle`을 씁니다. `sort(() => Math.random() - 0.5)`는 결과가 치우칩니다.
 - 경과 시간은 호출 횟수가 아니라 `performance.now()`의 차이로 계산합니다.
 - 물리는 고정 시간 간격으로 계산합니다(`DicePage`, `LottoPage` 참고).
 - GSAP은 대상 요소가 그려진 뒤 `useLayoutEffect`에서 실행합니다.
-- 터치와 클릭을 함께 받아야 하면 `onPointerDown` 하나를 씁니다. `onTouchStart`와 `onClick`을 같이 걸면 한 번의 탭이 두 번 처리됩니다.
+- 터치와 클릭을 함께 받아야 하면 `onPointerDown` 하나를 씁니다. `onTouchStart`와 `onClick`을 같이 걸면 한 번의 탭이 두 번 처리됩니다. 누르는 순간 새 버튼이 나타나는 화면은 손을 뗄 때의 클릭이 그 버튼에 들어가므로 따로 막습니다(`ReflexPage`의 `endedByTapRef` 참고).
 
 연출 도구는 기존 선택을 따릅니다: 타임라인은 GSAP, 2D 물리는 planck-js, 단순 전환은 Tailwind, 아이콘은 lucide-react.
 
@@ -132,21 +132,19 @@ npm run preview  # 빌드 결과 실행
 | 대상 | 파일 |
 |---|---|
 | 퀴즈 | `quizData.ts` (난이도별 최소 10문제) |
-| 명언 | `quotes.ts` |
 | 라이어 단어 | `liarData.ts` |
 | 발음 문장 | `phrases.ts` |
 | 만약에 질문 | `ifelseQuestions.ts` |
 
 ### 숨긴 게임 노출
 
-`pinball`과 `ladder`는 구현되어 있지만 알려진 버그가 있습니다(M-12, M-13). 고친 뒤 `games.ts`의 import와 항목 주석을 함께 풀고 `sitemap.xml`에 추가합니다. `telepathy`, `mole`, `puzzle`, `versus`는 이미지만 있으므로 노출하지 않습니다.
+`pinball`과 `ladder`는 구현되어 있지만 알려진 버그가 있습니다(M-12, M-13). 고친 뒤 `games.ts`의 import와 항목 주석을 함께 풀고 `sitemap.xml`에 추가합니다. `liar`는 버그 없이 잠시 숨긴 상태라 바로 노출할 수 있습니다(2026-12-23). `telepathy`, `mole`, `puzzle`, `versus`는 이미지만 있으므로 노출하지 않습니다.
 
 ## 주의할 파일
 
 | 파일 | 주의 |
 |---|---|
-| `StrengthPage.tsx` | 313줄부터 끝까지 주석 처리된 옛 구현. 참고하거나 되살리지 않음 |
-| `RoulettePage.tsx` | 584줄부터 끝까지 옛 구현. 위와 같음 |
+| `RoulettePage.tsx` | 584줄부터 끝까지 주석 처리된 옛 구현. 참고하거나 되살리지 않음 |
 | `SudokuPage.tsx`, `CatSudokuPage.tsx`, `NumberGamePage.tsx` | `GameLayout` return이 여러 곳. 함께 확인 |
 | `index.html` | 테마 초기화 키는 `src/lib/theme.ts`, 배경색은 `src/index.css`와 일치해야 함 |
 | `deploy.yml` | `VITE_*` 이름을 바꾸면 함께 수정 |
