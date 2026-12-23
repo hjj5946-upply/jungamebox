@@ -9,13 +9,13 @@ import to48Img from "../assets/1to48.webp";
 import swordImg from "../assets/sword.webp";
 import timingImg from "../assets/timing.webp";
 import korlangImg from "../assets/korlang.webp";
-// import ladderImg from "../assets/ladder.webp";
+import ladderImg from "../assets/ladder.webp";
 // import telepathyImg from "../assets/telepathy.webp";
 // import liarImg from "../assets/liar.webp";
 import memoryImg from "../assets/memory.webp";
 import colorImg from "../assets/color.webp";
 // import versusImg from "../assets/versus.webp";
-// import pinballImg from "../assets/pinball.webp";
+import pinballImg from "../assets/pinball.webp";
 import reflexesImg from "../assets/reflexes.webp";
 // import moleImg from "../assets/mole.webp";
 import mathImg from "../assets/math.webp";
@@ -37,13 +37,13 @@ export type GameMeta = {
 export const GAME_LIST: GameMeta[] = [
   { id: "reflexes", name: "반사신경", path: "/games/reflexes", image: reflexesImg },
   { id: "str", name: "무기강화하기", path: "/games/str", image: swordImg },
-  { id: "timing", name: "타이밍캐치", path: "/games/timing", image: timingImg },
+  { id: "ladder", name: "사다리타기", path: "/games/ladder", image: ladderImg },
   { id: "roulette", name: "돌려돌림판", path: "/games/roulette", image: rouiletteImg },
 
   { id: "dice", name: "주사위굴리기", path: "/games/dice", image: diceImg },
   { id: "lotto", name: "로또번호생성", path: "/games/lotto", image: lottoImg },
   { id: "bingo", name: "빙고", path: "/games/bingo", image: bingoImg },
-  { id: "reading", name: "나도아나운서", path: "/games/reading", image: korlangImg },
+  { id: "pinball", name: "핀볼룰렛", path: "/games/pinball", image: pinballImg },
 
   { id: "card", name: "카드뽑기", path: "/games/card", image: cardImg },
   { id: "catsudoku", name: "색상 스도쿠", path: "/games/catsudoku", emoji: "🐱" },
@@ -56,6 +56,8 @@ export const GAME_LIST: GameMeta[] = [
   { id: "color", name: "스투룹테스트", path: "/games/color", image: colorImg },
 
   { id: "sudoku", name: "스도쿠", path: "/games/sudoku", image: sudokuImg },
+  { id: "timing", name: "타이밍캐치", path: "/games/timing", image: timingImg },
+  { id: "reading", name: "나도아나운서", path: "/games/reading", image: korlangImg },
 
   // ─── 미노출 (주석 해제 시 노출됨) ───
   // 행 정렬을 흐트러뜨리지 않도록 아래에 모아둠. 해제하면 배열 끝에 붙으므로
@@ -63,8 +65,6 @@ export const GAME_LIST: GameMeta[] = [
   //
   // 라우트·구현 있음 → 주석만 풀면 바로 동작:
   // { id: "liar", name: "라이어게임", path: "/games/liar", image: liarImg },
-  // { id: "pinball", name: "핀볼룰렛", path: "/games/pinball", image: pinballImg },
-  // { id: "ladder", name: "사다리타기", path: "/games/ladder", image: ladderImg },
   //
   // 이미지 자산만 있고 구현 없음 → 풀면 깨짐:
   // { id: "telepathy", name: "개발중..", path: "/games/telepathy", image: telepathyImg, imageSize: "large" }, //초성텔레파시

@@ -1,373 +1,279 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import GameLayout from "../layouts/GameLayout";
+import Confetti from "../components/Confetti";
+import LadderStage from "../components/ladder/LadderStage";
+import { createRungs, type Rung } from "../components/ladder/ladder";
+import { NEON_COLORS } from "../lib/neon";
+import { shuffle } from "../lib/shuffle";
 
-type Ladder = boolean[][]; // [row][col] = true면 col <-> col+1 가로줄
-type PathPoint = { x: number; y: number }; // x=세로줄 index, y=row index
+const MIN_PLAYERS = 2;
+const MAX_PLAYERS = 8;
 
-const DEFAULT_NAMES = ["1번", "2번", "3번", "4번"];
+const PRESETS: { label: string; prizes: string[] }[] = [
+  { label: "꽝 한 명", prizes: ["꽝", ...Array<string>(MAX_PLAYERS - 1).fill("통과")] },
+  { label: "커피 내기", prizes: ["커피 사기", ...Array<string>(MAX_PLAYERS - 1).fill("얻어먹기")] },
+  { label: "순서 정하기", prizes: Array.from({ length: MAX_PLAYERS }, (_, i) => `${i + 1}등`) },
+];
 
-// 가로줄 랜덤 생성
-function generateLadder(numPlayers: number, rows: number): Ladder {
-  const cols = numPlayers - 1;
-  const ladder: Ladder = Array.from({ length: rows }, () =>
-    Array(cols).fill(false)
-  );
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      // 인접 가로줄 방지
-      if (c > 0 && ladder[r][c - 1]) continue;
-
-      const prob = 0.4; // 가로줄 밀도
-      if (Math.random() < prob) {
-        ladder[r][c] = true;
-      }
-    }
-  }
-
-  return ladder;
-}
-
-// 사다리 타기 (경로 + 최종 도착 컬럼 반환)
-function runLadderWithPath(
-  ladder: Ladder,
-  startCol: number
-): { endCol: number; path: PathPoint[] } {
-  const rows = ladder.length;
-  const cols = ladder[0]?.length ?? 0;
-
-  let col = startCol;
-  const path: PathPoint[] = [];
-
-  for (let r = 0; r <= rows; r++) {
-    path.push({ x: col, y: r });
-
-    if (r === rows) break;
-
-    if (col > 0 && ladder[r][col - 1]) {
-      col = col - 1;
-      path.push({ x: col, y: r });
-    } else if (col < cols && ladder[r][col]) {
-      col = col + 1;
-      path.push({ x: col, y: r });
-    }
-  }
-
-  return { endCol: col, path };
-}
-
-type LadderViewProps = {
-  players: string[];
-  ladder: Ladder;
-  activeIndex: number | null;
-  onFinish?: (endCol: number) => void;
+type Round = {
+  id: number;
+  names: string[];
+  /** 도착 자리별 결과. 시작할 때 섞는다. */
+  prizes: string[];
+  rungs: Rung[];
 };
 
-function LadderView({ players, ladder, activeIndex, onFinish }: LadderViewProps) {
-  const rows = ladder.length;
-  const cols = players.length;
-
-  const viewWidth = 320;
-  const viewHeight = 420;
-
-  const colSpacing = cols > 1 ? viewWidth / (cols - 1) : viewWidth;
-  const rowSpacing = rows > 0 ? viewHeight / (rows + 1) : viewHeight;
-
-  const [animPath, setAnimPath] = useState<PathPoint[] | null>(null);
-  const [animPos, setAnimPos] = useState<PathPoint | null>(null);
-
-  // activeIndex가 바뀔 때마다 경로 계산 + 애니메이션
-  useEffect(() => {
-    if (activeIndex == null || cols === 0 || rows === 0) {
-      setAnimPath(null);
-      setAnimPos(null);
-      return;
-    }
-
-    const { path, endCol } = runLadderWithPath(ladder, activeIndex);
-    setAnimPath(path);
-    setAnimPos(path[0]);
-
-    let i = 1;
-    const interval = window.setInterval(() => {
-      setAnimPos(path[i]);
-      i++;
-      if (i >= path.length) {
-        window.clearInterval(interval);
-        if (onFinish) {
-          onFinish(endCol);
-        }
-      }
-    }, 80); // 한 칸당 80ms 정도
-
-    return () => {
-      window.clearInterval(interval);
-    };
-  }, [activeIndex, cols, rows, ladder, onFinish]);
-
-  const polylinePoints = useMemo(() => {
-    if (!animPath) return null;
-    return animPath
-      .map((p) => `${p.x * colSpacing},${p.y * rowSpacing}`)
-      .join(" ");
-  }, [animPath, colSpacing, rowSpacing]);
-
-  const animatedCircle = animPos
-    ? {
-        cx: animPos.x * colSpacing,
-        cy: animPos.y * rowSpacing,
-      }
-    : null;
-
-  return (
-    <div className="w-full flex justify-center">
-      <svg
-        viewBox={`-20 -20 ${viewWidth + 40} ${viewHeight + 60}`}
-        className="w-full max-w-md"
-      >
-        {/* 배경 */}
-        <rect
-          x={-20}
-          y={-20}
-          width={viewWidth + 40}
-          height={viewHeight + 60}
-          rx={16}
-          className="fill-slate-900"
-        />
-
-        {/* 세로줄 */}
-        {players.map((_, i) => {
-          const x = i * colSpacing;
-          return (
-            <line
-              key={`v-${i}`}
-              x1={x}
-              y1={0}
-              x2={x}
-              y2={viewHeight}
-              // 테마에 따라 반응하는 사다리 선 색 (라이트에서 흰 배경에 묻히지 않도록)
-              stroke="rgb(var(--s-600))"
-              strokeWidth={3}
-            />
-          );
-        })}
-
-        {/* 가로줄 */}
-        {ladder.map((row, r) =>
-          row.map((has, c) => {
-            if (!has) return null;
-            const x1 = c * colSpacing;
-            const x2 = (c + 1) * colSpacing;
-            const y = (r + 1) * rowSpacing;
-            return (
-              <line
-                key={`h-${r}-${c}`}
-                x1={x1}
-                y1={y}
-                x2={x2}
-                y2={y}
-                stroke="#38bdf8"
-                strokeWidth={4}
-                strokeLinecap="round"
-              />
-            );
-          })
-        )}
-
-        {/* 경로 전체 라인 (옅은 색) */}
-        {polylinePoints && (
-          <polyline
-            points={polylinePoints}
-            fill="none"
-            stroke="#fbbf24"
-            strokeWidth={4}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            opacity={0.4}
-          />
-        )}
-
-        {/* 움직이는 말(동그라미) */}
-        {animatedCircle && (
-          <g>
-            <circle
-              cx={animatedCircle.cx}
-              cy={animatedCircle.cy}
-              r={8}
-              fill="#f97316"
-              stroke="#fee2e2"
-              strokeWidth={2}
-            />
-            <circle
-              cx={animatedCircle.cx}
-              cy={animatedCircle.cy}
-              r={12}
-              fill="none"
-              stroke="#f97316"
-              strokeWidth={2}
-              opacity={0.4}
-            />
-          </g>
-        )}
-      </svg>
-    </div>
-  );
-}
+const replaceAt = (list: string[], index: number, value: string) =>
+  list.map((v, i) => (i === index ? value : v));
 
 export default function LadderPage() {
-  const [nameInput, setNameInput] = useState(DEFAULT_NAMES.join("\n"));
-  const [players, setPlayers] = useState<string[]>(DEFAULT_NAMES);
-  const [ladder, setLadder] = useState<Ladder>(() =>
-    generateLadder(DEFAULT_NAMES.length, 20)
-  );
+  const [count, setCount] = useState(4);
+  const [names, setNames] = useState(() => Array.from({ length: MAX_PLAYERS }, (_, i) => `${i + 1}번`));
+  const [prizes, setPrizes] = useState(PRESETS[0].prizes);
 
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [lastStartIndex, setLastStartIndex] = useState<number | null>(null);
-  const [lastEndIndex, setLastEndIndex] = useState<number | null>(null);
+  const [round, setRound] = useState<Round | null>(null);
+  const [started, setStarted] = useState<number[]>([]);
+  const [arrivals, setArrivals] = useState<{ start: number; end: number }[]>([]);
+  const [spotlight, setSpotlight] = useState<{ start: number; end: number } | null>(null);
 
-  const results = useMemo(() => {
-    if (!ladder || players.length < 2) return [];
-    return players.map((_, idx) => {
-      const { endCol } = runLadderWithPath(ladder, idx);
-      return endCol;
-    });
-  }, [ladder, players]);
-
-  const handleGenerate = () => {
-    const rawNames = nameInput
-      .split(/\r?\n/)
-      .map((v) => v.trim())
-      .filter((v) => v.length > 0);
-
-    if (rawNames.length < 2) {
-      alert("최소 2명 이상 입력해 주세요.");
-      return;
-    }
-    if (rawNames.length > 8) {
-      alert("최대 8명까지만 지원합니다.");
-      return;
-    }
-
-    setPlayers(rawNames);
-    setLadder(generateLadder(rawNames.length, 20));
-    setActiveIndex(null);
-    setLastStartIndex(null);
-    setLastEndIndex(null);
+  const startRound = () => {
+    setRound((prev) => ({
+      id: (prev?.id ?? 0) + 1,
+      names: names.slice(0, count).map((n, i) => n.trim() || `${i + 1}번`),
+      // 사다리만으로는 가까운 자리에 도착할 확률이 높다. 결과를 섞어 누구나 같은 확률로 만든다.
+      prizes: shuffle(prizes.slice(0, count).map((p) => p.trim() || "통과")),
+      rungs: createRungs(count),
+    }));
+    setStarted([]);
+    setArrivals([]);
+    setSpotlight(null);
   };
 
-  const handlePlayerClick = (index: number) => {
-    setLastStartIndex(index);
-    setLastEndIndex(null);
-    setActiveIndex(index);
+  const finished = round !== null && arrivals.length === round.names.length;
+
+  const run = (starts: number[]) => {
+    setSpotlight(null);
+    setStarted((prev) => [...prev, ...starts.filter((s) => !prev.includes(s))]);
   };
 
-  const handleFinish = (endCol: number) => {
-    setLastEndIndex(endCol);
+  const handleArrive = (start: number, end: number) => {
+    setArrivals((prev) => [...prev, { start, end }]);
+    setSpotlight({ start, end });
   };
 
-  const mappingText =
-    lastStartIndex != null && lastEndIndex != null
-      ? `${players[lastStartIndex]} ▶ ${players[lastEndIndex]}`
-      : null;
+  useEffect(() => {
+    if (!spotlight) return;
+    const id = window.setTimeout(() => setSpotlight(null), 1500);
+    return () => window.clearTimeout(id);
+  }, [spotlight]);
+
+  if (!round) {
+    return (
+      <GameLayout title="사다리타기">
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between rounded-2xl bg-slate-800 px-4 py-3">
+            <span className="font-semibold text-strong">참가 인원</span>
+            <div className="flex items-center gap-4">
+              <button
+                onClick={() => setCount((c) => Math.max(MIN_PLAYERS, c - 1))}
+                disabled={count <= MIN_PLAYERS}
+                aria-label="인원 줄이기"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-700 text-strong transition-colors hover:bg-slate-600 disabled:opacity-40"
+              >
+                <Minus size={18} />
+              </button>
+              <span className="w-10 text-center text-xl font-bold tabular-nums text-strong">{count}명</span>
+              <button
+                onClick={() => setCount((c) => Math.min(MAX_PLAYERS, c + 1))}
+                disabled={count >= MAX_PLAYERS}
+                aria-label="인원 늘리기"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-700 text-strong transition-colors hover:bg-slate-600 disabled:opacity-40"
+              >
+                <Plus size={18} />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            {PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                onClick={() => setPrizes(preset.prizes)}
+                className="flex-1 rounded-xl bg-slate-800 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:bg-slate-700"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="rounded-2xl bg-slate-800 p-3">
+            <div className="mb-2 flex gap-2 pl-6 text-xs font-semibold text-slate-400">
+              <span className="flex-1">이름</span>
+              <span className="flex-1">결과 (자리는 섞여요)</span>
+            </div>
+            <div className="space-y-2">
+              {Array.from({ length: count }, (_, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <span className="h-4 w-4 shrink-0 rounded-full" style={{ backgroundColor: NEON_COLORS[i] }} />
+                  <input
+                    value={names[i]}
+                    onChange={(e) => setNames(replaceAt(names, i, e.target.value))}
+                    maxLength={8}
+                    aria-label={`${i + 1}번째 이름`}
+                    className="min-w-0 flex-1 rounded-lg bg-slate-900 px-3 py-2.5 text-base text-strong"
+                  />
+                  <input
+                    value={prizes[i]}
+                    onChange={(e) => setPrizes(replaceAt(prizes, i, e.target.value))}
+                    maxLength={12}
+                    aria-label={`${i + 1}번째 결과`}
+                    className="min-w-0 flex-1 rounded-lg bg-slate-900 px-3 py-2.5 text-base text-strong"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button
+            onClick={startRound}
+            className="rounded-2xl bg-gradient-to-r from-violet-600 to-blue-600 py-4 text-lg font-bold text-white shadow-lg transition-transform active:scale-95"
+          >
+            사다리 만들기
+          </button>
+        </div>
+      </GameLayout>
+    );
+  }
+
+  const columns = { gridTemplateColumns: `repeat(${round.names.length}, minmax(0, 1fr))` };
+  const starterOf = (end: number) => arrivals.find((a) => a.end === end)?.start;
 
   return (
     <GameLayout title="사다리타기">
-      <div className="flex flex-col gap-4 text-slate-100 text-sm">
-        {/* 인원 입력 */}
-        <section className="rounded-lg border border-slate-700 bg-slate-800/80 p-3">
-          <h2 className="mb-1 text-xs font-semibold text-slate-200">
-            인원 설정
-          </h2>
-          <p className="mb-2 text-[11px] text-slate-300">
-            한 줄에 한 명씩 입력하세요. (최소 2명, 최대 8명)
-          </p>
-          <textarea
-            className="w-full rounded-md bg-slate-900 px-2 py-2 text-xs text-slate-100 outline-none ring-1 ring-slate-700 focus:ring-emerald-400 min-h-[80px]"
-            value={nameInput}
-            onChange={(e) => setNameInput(e.target.value)}
-          />
-          <div className="mt-2 flex justify-end gap-2">
+      <div className="relative flex flex-col gap-3">
+        {/* 따로 상자를 두지 않고 사이트 배경 위에 바로 그린다 */}
+        <div className="relative">
+          <div className="relative z-10 grid" style={columns}>
+            {round.names.map((name, i) => {
+              const gone = started.includes(i);
+              return (
+                <button
+                  key={i}
+                  onClick={() => run([i])}
+                  disabled={gone}
+                  className={`mx-0.5 min-w-0 truncate rounded-lg border px-0.5 py-2 text-xs font-bold text-strong transition ${
+                    gone ? "opacity-50" : "active:scale-90"
+                  }`}
+                  style={{ borderColor: NEON_COLORS[i], backgroundColor: `${NEON_COLORS[i]}33` }}
+                >
+                  {name}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative h-[min(56dvh,27rem)]">
+            <LadderStage
+              key={round.id}
+              count={round.names.length}
+              rungs={round.rungs}
+              started={started}
+              onArrive={handleArrive}
+            />
+            {spotlight && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6">
+                <div
+                  key={spotlight.start}
+                  className="animate-bounce-in max-w-full rounded-2xl border-2 bg-slate-800 px-6 py-4 text-center"
+                  style={{ borderColor: NEON_COLORS[spotlight.start] }}
+                >
+                  <p className="truncate text-sm font-semibold text-slate-300">{round.names[spotlight.start]}</p>
+                  <p className="mt-1 break-all text-2xl font-extrabold text-strong">{round.prizes[spotlight.end]}</p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 도착하면 뒤집히는 결과 카드 */}
+          <div className="relative z-10 grid" style={columns}>
+            {round.prizes.map((prize, i) => {
+              const starter = starterOf(i);
+              const open = starter !== undefined;
+              return (
+                <div key={`${round.id}-${i}`} className="mx-0.5 h-14 [perspective:500px]">
+                  <div
+                    className={`relative h-full w-full transition-transform duration-700 [transform-style:preserve-3d] ${
+                      open ? "[transform:rotateY(180deg)]" : ""
+                    }`}
+                  >
+                    <div className="absolute inset-0 flex items-center justify-center rounded-lg border border-slate-600 bg-slate-800 text-lg font-extrabold text-violet-500 [backface-visibility:hidden]">
+                      ?
+                    </div>
+                    <div
+                      className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-lg px-0.5 text-center text-[11px] font-bold leading-tight text-black [backface-visibility:hidden] [transform:rotateY(180deg)]"
+                      style={{ backgroundColor: open ? NEON_COLORS[starter] : undefined }}
+                    >
+                      {/* 도착 전에는 결과를 화면에 넣지 않는다 */}
+                      <span className="line-clamp-3 break-all">{open ? prize : ""}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {!finished && (
+          <button
+            onClick={() => run(round.names.map((_, i) => i))}
+            disabled={started.length === round.names.length}
+            className="rounded-2xl bg-gradient-to-r from-violet-600 to-blue-600 py-3.5 text-lg font-bold text-white transition active:scale-95 disabled:opacity-50"
+          >
+            {started.length === 0
+              ? "한꺼번에 출발"
+              : started.length < round.names.length
+                ? "남은 사람 모두 출발"
+                : "내려가는 중…"}
+          </button>
+        )}
+        {started.length === 0 && (
+          <p className="text-center text-sm text-slate-400">이름을 누르면 한 명씩 출발해요</p>
+        )}
+
+        {arrivals.length > 0 && (
+          <ul className="grid grid-cols-2 gap-2">
+            {arrivals.map(({ start, end }) => (
+              <li key={start} className="flex min-w-0 items-center gap-2 rounded-xl bg-slate-800 px-3 py-2 text-sm">
+                <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: NEON_COLORS[start] }} />
+                <span className="min-w-0 truncate text-slate-300">{round.names[start]}</span>
+                <span className="ml-auto min-w-0 truncate font-bold text-strong">{round.prizes[end]}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {finished && (
+          <div className="flex gap-2">
             <button
-              type="button"
-              onClick={handleGenerate}
-              className="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-sm transition hover:bg-emerald-400"
+              onClick={() => setRound(null)}
+              className="flex-1 rounded-2xl bg-slate-700 py-3.5 font-bold text-strong transition-colors hover:bg-slate-600"
             >
-              사다리 새로 생성
+              설정 바꾸기
+            </button>
+            <button
+              onClick={startRound}
+              className="flex-1 rounded-2xl bg-gradient-to-r from-violet-600 to-blue-600 py-3.5 font-bold text-white transition-transform active:scale-95"
+            >
+              한 번 더
             </button>
           </div>
-        </section>
+        )}
 
-        {/* 사다리 뷰 */}
-        <section className="rounded-lg border border-slate-700 bg-slate-800/80 p-3">
-          {players.length < 2 ? (
-            <p className="text-[11px] text-slate-300">
-              2명 이상 입력 후 사다리를 생성해 주세요.
-            </p>
-          ) : (
-            <>
-              {/* 상단 이름들 (출발점) */}
-              <div className="mb-2 flex justify-between text-[11px] text-slate-200 gap-1">
-                {players.map((name, i) => {
-                  const isActive = activeIndex === i;
-                  return (
-                    <button
-                      key={`top-${i}`}
-                      type="button"
-                      onClick={() => handlePlayerClick(i)}
-                      className={`flex-1 truncate rounded-md px-1 py-1 ${
-                        isActive
-                          ? "bg-emerald-500 text-slate-900 font-semibold"
-                          : "bg-slate-900 text-slate-100 hover:bg-slate-700"
-                      }`}
-                    >
-                      {name}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <LadderView
-                players={players}
-                ladder={ladder}
-                activeIndex={activeIndex}
-                onFinish={handleFinish}
-              />
-
-              {/* 하단 결과 (도착 인덱스 기준) */}
-              <div className="mt-3 flex justify-between text-[11px] text-slate-300 gap-1">
-                {players.map((_, i) => {
-                  const targetIndex = results[i] ?? i;
-                  const label = `${targetIndex + 1}번`;
-                  const isLastEnd =
-                    lastEndIndex != null && targetIndex === lastEndIndex;
-                  return (
-                    <div
-                      key={`bottom-${i}`}
-                      className={`flex-1 truncate rounded-md px-1 py-1 text-center ${
-                        isLastEnd
-                          ? "bg-orange-500 text-slate-900 font-semibold"
-                          : "bg-slate-900 text-slate-100"
-                      }`}
-                    >
-                      {label}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {mappingText && (
-                <p className="mt-2 text-[11px] text-amber-300 font-semibold text-center">
-                  {mappingText}
-                </p>
-              )}
-
-              <p className="mt-1 text-[10px] text-slate-400 text-center">
-                위 참가자 이름을 누르면, 해당 사람이 어느 위치로 내려가는지
-                애니메이션으로 보여줍니다.
-              </p>
-            </>
-          )}
-        </section>
+        {/* 안쪽 여백까지 넓혀 색종이가 양옆에서 잘리지 않게 한다 */}
+        <div className="pointer-events-none absolute -inset-x-4 -top-4 bottom-0 z-20">
+          <Confetti run={finished} duration={2600} />
+        </div>
       </div>
     </GameLayout>
   );

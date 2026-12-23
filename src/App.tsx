@@ -24,7 +24,6 @@ const MemoryPage = lazy(() => import("./pages/MemoryPage"));
 const ColorPage = lazy(() => import("./pages/ColorPage"));
 const MathPage = lazy(() => import("./pages/MathPage"));
 const PinballPage = lazy(() => import("./pages/PinballPage"));
-const PinballPlayPage = lazy(() => import("./pages/PinballPlayPage"));
 const SudokuPage = lazy(() => import("./pages/SudokuPage"));
 const LadderPage = lazy(() => import("./pages/LadderPage"));
 const CatSudokuPage = lazy(() => import("./pages/CatSudokuPage"));
@@ -74,7 +73,6 @@ export default function App() {
                   <Route path="/games/color" element={<ColorPage />} />
                   <Route path="/games/math" element={<MathPage />} />
                   <Route path="/games/pinball" element={<PinballPage />} />
-                  <Route path="/games/pinball/play" element={<PinballPlayPage />} />
                   <Route path="/games/sudoku" element={<SudokuPage />} />
                   <Route path="/games/ladder" element={<LadderPage />} />
                   <Route path="/games/catsudoku" element={<CatSudokuPage />} />

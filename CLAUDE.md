@@ -2,7 +2,7 @@
 
 이 저장소에서 작업할 때 지켜야 할 규칙입니다. 소개는 `README.md`, 상세 설명은 `docs/`에 있습니다.
 
-**JJang Games** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 17종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 2종에만 씁니다.
+**JJang Games** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 19종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 2종에만 씁니다.
 
 | 필요한 정보 | 문서 |
 |---|---|
@@ -33,7 +33,7 @@ npm run preview  # 빌드 결과 실행
 
 - 개발 환경은 Windows / PowerShell입니다.
 - 테스트 프레임워크가 없습니다. 코드를 고치면 **최소 `npm run build`를 통과**시키고 바뀐 화면을 직접 확인합니다.
-- 린트에는 기존 오류 3건, 경고 3건이 있습니다(2026-12-23). 새로 늘리지 않습니다.
+- 린트에는 기존 경고 3건이 있습니다(2026-12-23). 새로 늘리지 않습니다. **오류가 있으면 배포가 멈춥니다.**
 - 화면을 고치면 다크·라이트 테마와 320px 폭을 확인합니다.
 
 ## 구조 규칙
@@ -68,9 +68,11 @@ npm run preview  # 빌드 결과 실행
 - 셔플은 `src/lib/shuffle.ts`의 `shuffle`을 씁니다. `sort(() => Math.random() - 0.5)`는 결과가 치우칩니다.
 - 진동은 `src/lib/vibrate.ts`, planck body 제거는 `src/lib/physics.ts`의 `safeDestroy`를 씁니다.
 - 경과 시간은 호출 횟수가 아니라 `performance.now()`의 차이로 계산합니다.
-- 물리는 고정 시간 간격으로 계산합니다(`DicePage`, `LottoPage` 참고).
+- 물리는 고정 시간 간격으로 계산합니다(`DicePage`, `LottoPage`, `pinball/engine.ts` 참고).
 - GSAP은 대상 요소가 그려진 뒤 `useLayoutEffect`에서 실행합니다.
 - 터치와 클릭을 함께 받아야 하면 `onPointerDown` 하나를 씁니다. `onTouchStart`와 `onClick`을 같이 걸면 한 번의 탭이 두 번 처리됩니다. 누르는 순간 새 버튼이 나타나는 화면은 손을 뗄 때의 클릭이 그 버튼에 들어가므로 따로 막습니다(`ReflexPage`의 `endedByTapRef` 참고).
+
+- 캔버스 네온 효과(빛 번짐, 불꽃, 네온 선)는 `src/lib/neon.ts`를 씁니다. `shadowBlur`는 모바일에서 느리므로 쓰지 않습니다. 캔버스는 투명하게 두고 사이트 배경 위에 바로 그립니다. 게임 안에 별도 배경 상자를 만들지 않습니다.
 
 연출 도구는 기존 선택을 따릅니다: 타임라인은 GSAP, 2D 물리는 planck-js, 단순 전환은 Tailwind, 아이콘은 lucide-react.
 
@@ -137,7 +139,7 @@ npm run preview  # 빌드 결과 실행
 
 ### 숨긴 게임 노출
 
-`pinball`과 `ladder`는 **전면 개편 예정이라 보류** 중입니다(2026-12-23). 사용자가 요청하기 전에는 고치거나 노출하지 않습니다. 노출할 때는 `games.ts`의 import와 항목 주석을 함께 풀고 `sitemap.xml`에 추가합니다. `liar`는 버그 없이 잠시 숨긴 상태라 바로 노출할 수 있습니다(2026-12-23). `telepathy`, `mole`, `puzzle`, `versus`는 이미지만 있으므로 노출하지 않습니다.
+`liar`는 버그 없이 잠시 숨긴 상태라 바로 노출할 수 있습니다(2026-12-23). `games.ts`의 import와 항목 주석을 함께 풀고 `sitemap.xml`에 추가합니다. `telepathy`, `mole`, `puzzle`, `versus`는 이미지만 있으므로 노출하지 않습니다.
 
 ## 주의할 파일
 

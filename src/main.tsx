@@ -13,7 +13,7 @@ function printRainbowGameBannerOnce() {
   // 브라우저/환경 안전장치
   if (typeof window === "undefined") return;
 
-  const w = window as unknown as Record<string, any>;
+  const w = window as unknown as Record<string, unknown>;
   if (w[CONSOLE_BANNER_FLAG]) return;
   w[CONSOLE_BANNER_FLAG] = true;
 

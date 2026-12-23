@@ -61,7 +61,7 @@ export default function Confetti({
       vr: (Math.random() - 0.5) * 0.2,
     }));
 
-    let start = performance.now();
+    const start = performance.now();
 
     const loop = (t: number) => {
       const dt = t - start;

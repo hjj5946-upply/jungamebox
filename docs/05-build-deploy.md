@@ -26,7 +26,7 @@
 
 1. Node 24 설치, `npm ci`. `package.json`만 고치고 `package-lock.json`을 함께 커밋하지 않으면 여기서 실패합니다
 2. Supabase URL과 키 길이 출력(키 값은 출력하지 않음)
-3. `npm run build`
+3. `npm run lint`(오류가 있으면 중단), `npm run build`
 4. `dist/index.html`을 `dist/404.html`로 복사
 5. GitHub Pages에 배포
 
@@ -39,7 +39,7 @@
 | 항목 | 상태 |
 |---|---|
 | title, description, canonical, OG, Twitter, JSON-LD | `index.html`에 한 벌. 모든 라우트가 같은 값을 사용 |
-| `sitemap.xml` | 홈, 노출 게임 17종, 약관(19개 URL) |
+| `sitemap.xml` | 홈, 노출 게임 19종, 약관(21개 URL) |
 | `robots.txt`, 검색엔진 소유 확인 | 있음 |
 | 아이콘 | `favicon.svg/png/ico`, `apple-touch-icon.png`, `icon-192/512.png` 모두 있음 |
 | `manifest.json` | 있음. 서비스 워커가 없어 오프라인에서는 동작하지 않음 |

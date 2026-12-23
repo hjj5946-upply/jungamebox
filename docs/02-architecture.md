@@ -27,9 +27,12 @@ src/
     LeaderboardPanel.tsx       랭킹 패널 공용. Reflex/Speed 패널이 사용
     Notice.tsx                 안내 화면(없는 주소, 오류)
     ErrorBoundary.tsx          화면 오류 처리
-    pinball/PinballCanvas.tsx  핀볼 물리와 그리기
+    pinball/engine.ts          핀볼 물리와 규칙(화면과 분리)
+    pinball/PinballStage.tsx   핀볼 그리기, 카메라
+    ladder/ladder.ts           사다리 생성과 경로
+    ladder/LadderStage.tsx     사다리 그리기
   data/                        게임 목록, 문항, 단어 등
-  lib/                         Supabase, 닉네임 검증, 테마, 이벤트 시각, 셔플, 진동, 물리
+  lib/                         Supabase, 닉네임 검증, 테마, 이벤트 시각, 셔플, 진동, 물리, 네온 효과
   assets/                      import해서 쓰는 이미지
 supabase/speed_scores.sql      1 to 48 랭킹 스키마
 ```
@@ -64,8 +67,6 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 | localStorage | `jgb-theme` | 테마 |
 | localStorage | `jgb-memory-best-4` / `-6` / `-8` | 기억력 테스트 최고 기록 |
 
-핀볼은 설정 화면에서 플레이 화면으로 `location.state`를 통해 참가자를 넘깁니다.
-
 ## 테마
 
 `html.dark` 클래스로 전환하고 색은 `src/index.css`의 CSS 변수가 정합니다. `tailwind.config.js`가 `slate-*`를 이 변수에 연결하므로 기존 클래스가 테마에 따라 자동으로 바뀝니다. 색 선택 규칙은 `CLAUDE.md`에 있습니다.
@@ -81,8 +82,8 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 |---|---|
 | GSAP | 무기강화, 카드, 빙고, 1빠정하기, 타이밍캐치, `PixelDrift` |
 | planck-js | 주사위, 로또, 핀볼 |
-| Canvas | 로또, 핀볼, `Confetti` |
+| Canvas | 로또, 핀볼, 사다리, `Confetti` |
 | 자체 물리 + rAF | 돌려돌림판 |
 | CSS 키프레임 | `bounceIn`, `memoryTimeBar`, `scrollArrow` |
 
-주사위와 로또는 고정 시간 간격으로 물리를 계산해 화면 주사율에 영향을 받지 않습니다. 새 물리 연출을 만들 때는 이 방식을 따르세요. 핀볼은 아직 프레임마다 한 스텝씩 계산합니다.
+주사위, 로또, 핀볼은 고정 시간 간격으로 물리를 계산해 화면 주사율에 영향을 받지 않습니다. 새 물리 연출을 만들 때는 이 방식을 따르세요.
