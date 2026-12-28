@@ -84,7 +84,7 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 
 | 방식 | 사용처 |
 |---|---|
-| GSAP | 무기강화(`components/forge/`), 카드, 빙고, 타이밍캐치, `PixelDrift` |
+| GSAP | 무기강화(`components/forge/`), 카드, 빙고, `PixelDrift` |
 | planck-js | 주사위, 로또, 핀볼, 제비뽑기 |
 | Canvas | 로또, 핀볼, 사다리, 제비뽑기, `Confetti` |
 | 자체 물리 + rAF | 돌려돌림판 |

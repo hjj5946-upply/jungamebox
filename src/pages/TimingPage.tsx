@@ -1,242 +1,158 @@
-import {
-  useState,
-  useEffect,
-  useRef,
-  useLayoutEffect,
-  type SyntheticEvent,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 import GameLayout from "../layouts/GameLayout";
-import { gsap } from "gsap";
+import TimingStage from "../components/timing/TimingStage";
+import { HOLD, judge, LIMIT_SECONDS, type Mode, type Outcome, type Run, type Tier } from "../components/timing/timing";
 import { eventTime } from "../lib/eventTime";
 
-type Mode = "bar" | "number";
+const MODES: { value: Mode; label: string; hint: string }[] = [
+  { value: "number", label: "10.00초 도전", hint: "고리가 원과 겹치는 순간, 정확히 10초에 멈추세요" },
+  { value: "bar", label: "막대 타이밍", hint: "막대가 한가운데 선을 지날 때 멈추세요" },
+];
 
-const TARGET_SECONDS = 10;
+const PRAISE: Record<Tier, { text: string; tone: string }> = {
+  3: { text: "퍼펙트! 신의 경지!", tone: "text-amber-500" },
+  2: { text: "소름 돋게 가까워요!", tone: "text-emerald-500" },
+  1: { text: "훌륭해요, 조금만 더!", tone: "text-blue-500" },
+  0: { text: "아이고, 다시 집중!", tone: "text-slate-400" },
+};
 
-/* 막대 왕복 주기(ms).
- * 이전에는 프레임당 2.5% 씩 더하는 방식이라 화면 주사율이 곧 게임 속도였다.
- * 60Hz 에서는 왕복 80프레임(1333ms)이지만 120Hz 에서는 667ms — 두 배 어려웠다.
- * 60Hz 기준 체감을 그대로 시간 기준으로 옮겨 주사율과 무관하게 만든다. */
-const BAR_PERIOD_MS = 1333;
-
-/** 경과 시간에서 막대 위치(0~100)를 구한다 — 0↔100 을 왕복하는 삼각파 */
-function barPositionAt(elapsedMs: number, phase0: number) {
-  const phase = (elapsedMs / BAR_PERIOD_MS + phase0) % 1;
-  return phase < 0.5 ? phase * 200 : (1 - phase) * 200;
-}
+// 시작 버튼을 두 번 누른 탭이 바로 멈춤이 되거나, 멈춘 탭이 곧바로 다시 시작이 되는 일을 막는다
+const STOP_GUARD_MS = 250;
+const START_GUARD_MS = 600;
 
 export default function TimingPage() {
-  // 기본 모드는 "10.00초 도전"
+  const switchedAtRef = useRef(-START_GUARD_MS);
+  // 시작 버튼 위에서 새로 누른 것인지. 멈추려고 누른 손을 떼는 클릭은 시작으로 보지 않는다
+  const pressedRef = useRef(false);
+  const idRef = useRef(0);
   const [mode, setMode] = useState<Mode>("number");
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [result, setResult] = useState<number | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [best, setBest] = useState<Record<Mode, number | null>>({ number: null, bar: null });
 
-  // 화면 표시용 값 — 채점에는 쓰지 않는다 (아래 handleStop 주석 참고)
-  const [barPosition, setBarPosition] = useState(50);
-  const [numberValue, setNumberValue] = useState(0);
+  const playing = run !== null && outcome === null;
+  const guarded = (ms: number) => performance.now() - switchedAtRef.current < ms;
 
-  const startAtRef = useRef(0);
-  const phase0Ref = useRef(0); // 막대 시작 위치 랜덤화 (난이도)
-  const animationRef = useRef<number | undefined>(undefined);
+  const start = () => {
+    if (playing || guarded(START_GUARD_MS)) return;
+    const now = performance.now();
+    switchedAtRef.current = now;
+    setOutcome(null);
+    setRun({ id: ++idRef.current, mode, startAt: now, phase0: Math.random() });
+  };
 
-  // 모드 변경 시 초기화 애니메이션
-  useLayoutEffect(() => {
-    gsap.fromTo(
-      ".game-card",
-      { scale: 0.9, opacity: 0 },
-      { scale: 1, opacity: 1, duration: 0.4, ease: "back.out(1.5)" }
+  const finish = (current: Run, elapsed: number) => {
+    const now = performance.now();
+    switchedAtRef.current = now;
+    pressedRef.current = false;
+    const result = judge(current, elapsed, now);
+    setOutcome(result);
+    setBest((prev) => ({ ...prev, [current.mode]: Math.max(prev[current.mode] ?? 0, result.score) }));
+  };
+
+  // 채점은 화면에 그려진 값이 아니라 누른 시각으로 한다. 그려진 값은 최대 한 프레임 늦다
+  const stop = (at: number) => {
+    if (!run || !playing || guarded(STOP_GUARD_MS)) return;
+    finish(run, at - run.startAt);
+  };
+  const stopRef = useRef(stop);
+  const finishRef = useRef(finish);
+  useEffect(() => {
+    stopRef.current = stop;
+    finishRef.current = finish;
+  });
+
+  // 키보드로도 멈출 수 있다
+  useEffect(() => {
+    if (!playing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || (e.key !== " " && e.key !== "Enter")) return;
+      e.preventDefault();
+      stopRef.current(eventTime(e));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [playing]);
+
+  // 너무 늦으면 저절로 끝난다
+  useEffect(() => {
+    if (!run || !playing || run.mode !== "number") return;
+    const timer = window.setTimeout(
+      () => finishRef.current(run, LIMIT_SECONDS * 1000),
+      run.startAt + LIMIT_SECONDS * 1000 - performance.now()
     );
-  }, [mode]);
+    return () => window.clearTimeout(timer);
+  }, [run, playing]);
 
-  // 막대 애니메이션 — 시간 기준이므로 주사율이 달라도 속도가 같다
-  useEffect(() => {
-    if (mode !== "bar" || !isPlaying) return;
-    const animate = (now: number) => {
-      setBarPosition(barPositionAt(now - startAtRef.current, phase0Ref.current));
-      animationRef.current = requestAnimationFrame(animate);
-    };
-    animationRef.current = requestAnimationFrame(animate);
-    return () => {
-      if (animationRef.current) cancelAnimationFrame(animationRef.current);
-    };
-  }, [mode, isPlaying]);
-
-  // 숫자 애니메이션
-  useEffect(() => {
-    if (mode !== "number" || !isPlaying) return;
-    const animate = (now: number) => {
-      setNumberValue((now - startAtRef.current) / 1000);
-      animationRef.current = requestAnimationFrame(animate);
-    };
-    animationRef.current = requestAnimationFrame(animate);
-    return () => {
-      if (animationRef.current) cancelAnimationFrame(animationRef.current);
-    };
-  }, [mode, isPlaying]);
-
-  const handleStart = () => {
-    setResult(null);
-    phase0Ref.current = Math.random();
-    startAtRef.current = performance.now();
-    if (mode === "bar") {
-      setBarPosition(barPositionAt(0, phase0Ref.current));
-    } else {
-      setNumberValue(0);
-    }
-    setIsPlaying(true);
-  };
-
-  const handleStop = (e: SyntheticEvent) => {
-    if (!isPlaying) return;
-
-    /* 채점은 state 가 아니라 "버튼을 누른 시각"으로 한다.
-     * barPosition·numberValue 는 rAF 가 갱신하는 값이라 마지막으로 커밋된
-     * 프레임의 값이고, 항상 실제보다 이른 쪽으로 최대 한 프레임 치우친다.
-     * 숫자 모드는 0.02초 단위를 표기하는데 그 오차가 16.7ms 라 같은 크기였고,
-     * 막대 모드는 프레임당 2.5%p 라 최대 7.5점까지 틀어졌다. */
-    const elapsed = eventTime(e) - startAtRef.current;
-    setIsPlaying(false);
-
-    let score = 0;
-    if (mode === "bar") {
-      const pos = barPositionAt(elapsed, phase0Ref.current);
-      setBarPosition(pos); // 화면도 실제로 멈춘 위치에 맞춘다
-      const distance = Math.abs(pos - 50);
-      score = Math.max(0, 100 - Math.round(distance * 3));
-      // 충돌 연출
-      gsap.to(".bar-container", { x: 5, yoyo: true, repeat: 5, duration: 0.05 });
-    } else {
-      const seconds = elapsed / 1000;
-      setNumberValue(seconds); // 표시도 실제로 멈춘 값에 맞춘다
-      const distance = Math.abs(seconds - TARGET_SECONDS);
-      score = Math.max(0, 100 - Math.round(distance * 50)); // 숫자 모드는 더 정밀하게
-    }
-
-    setResult(score);
-
-    // 점수 등장 애니메이션
-    setTimeout(() => {
-      gsap.fromTo(
-        ".result-score",
-        { scale: 0, rotation: -20 },
-        { scale: 1.2, rotation: 0, duration: 0.5, ease: "elastic.out(1, 0.5)" }
-      );
-    }, 50);
-  };
-
-  const getResultText = (score: number) => {
-    if (score >= 99) return "🎯 신의 경지!";
-    if (score >= 95) return "🔥 대단해요!";
-    if (score >= 80) return "👍 훌륭합니다!";
-    return "😅 조금만 더!";
+  const changeMode = (next: Mode) => {
+    if (next === mode) return;
+    setMode(next);
+    setRun(null);
+    setOutcome(null);
   };
 
   return (
     <GameLayout title="타이밍캐치">
-      <div className="flex flex-col items-center gap-8 p-6">
-        {/* 모드 선택 탭 */}
-        <div className="flex bg-slate-900/50 p-1.5 rounded-2xl border border-veil/10 backdrop-blur-md">
-          {(["number", "bar"] as Mode[]).map((m) => (
-            <button
-              key={m}
-              onClick={() => {
-                setMode(m);
-                setIsPlaying(false);
-                setResult(null);
-              }}
-              className={`px-8 py-2.5 rounded-xl font-bold transition-all ${
-                mode === m
-                  ? "bg-gradient-to-r from-blue-500 to-indigo-600 text-white shadow-lg"
-                  : "text-slate-400 hover:text-strong"
-              }`}
-            >
-              {m === "bar" ? "막대 타이밍" : "10.00초 도전"}
-            </button>
-          ))}
-        </div>
-
-        {/* 메인 게임 카드 */}
-        <div className="game-card w-full max-w-md bg-slate-800 rounded-[2rem] p-10 flex flex-col items-center gap-8 border border-veil/5 shadow-2xl shadow-black/50 relative overflow-hidden">
-          {mode === "bar" ? (
-            <div className="w-full flex flex-col gap-6">
-              <div className="text-center text-slate-300 font-medium">
-                중앙 라인에 맞춰 멈추세요!
-              </div>
-              <div className="bar-container w-full h-24 bg-slate-950 rounded-2xl relative overflow-hidden border-4 border-slate-700 shadow-inner">
-                {/* 배경 가이드 라인 */}
-                <div className="absolute inset-y-0 left-1/4 w-px bg-veil/5"></div>
-                <div className="absolute inset-y-0 left-3/4 w-px bg-veil/5"></div>
-
-                {/* 중앙 타겟 라인 */}
-                <div className="absolute left-1/2 top-0 bottom-0 w-2 bg-yellow-400 z-10 -translate-x-1/2 shadow-[0_0_15px_rgba(250,204,21,0.5)]" />
-
-                {/* 움직이는 막대 */}
-                <div
-                  className={`absolute top-0 bottom-0 w-3 shadow-[0_0_20px_rgba(59,130,246,0.6)] transition-colors ${
-                    isPlaying ? "bg-blue-500" : "bg-red-500"
-                  }`}
-                  style={{
-                    left: `${barPosition}%`,
-                    transform: "translateX(-50%)",
-                  }}
-                />
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-4">
-              <div className="text-slate-300 font-medium">
-                목표: {TARGET_SECONDS.toFixed(2)}초
-              </div>
-              <div
-                className={`text-8xl font-black font-mono transition-colors duration-300 ${
-                  numberValue > 9 ? "text-red-500" : "text-blue-400"
+      {/* 진행 중에는 화면 어디를 눌러도 멈춘다. 누르는 순간을 재야 하므로 onPointerDown 을 쓴다.
+          -m-4: GameLayout 의 안쪽 여백을 지우고 화면 끝까지 쓴다. 3rem 은 상단바 높이 */}
+      <div
+        onPointerDown={playing ? (e) => stop(eventTime(e)) : undefined}
+        className={`relative -m-4 flex h-[calc(100dvh-3rem)] select-none flex-col overflow-hidden ${playing ? "cursor-pointer touch-none" : ""}`}
+      >
+        <div className={`relative z-10 p-4 transition-opacity duration-300 ${playing ? "pointer-events-none opacity-0" : ""}`}>
+          <div className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-800 p-1">
+            {MODES.map((m) => (
+              <button
+                key={m.value}
+                onClick={() => changeMode(m.value)}
+                disabled={playing}
+                aria-pressed={mode === m.value}
+                className={`rounded-xl py-2.5 font-bold transition-colors ${
+                  mode === m.value ? "bg-blue-600 text-white" : "text-slate-400 hover:text-strong"
                 }`}
               >
-                {numberValue.toFixed(2)}
-              </div>
-              <div className="w-full max-w-[200px] h-2 bg-slate-900 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-blue-500 transition-all duration-75"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      (numberValue / TARGET_SECONDS) * 100
-                    )}%`,
-                  }}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* 결과 표시 */}
-          {result !== null && (
-            <div className="result-score text-center">
-              <div className="text-6xl font-black text-yellow-400 mb-2 drop-shadow-lg">
-                {result}점
-              </div>
-              <div className="text-xl text-strong font-bold">
-                {getResultText(result)}
-              </div>
-            </div>
-          )}
-
-          {/* 실행 버튼 */}
-          <button
-            onClick={isPlaying ? handleStop : handleStart}
-            className={`w-full py-5 rounded-2xl text-2xl font-black transition-all transform active:scale-95 shadow-xl text-white ${
-              isPlaying
-                ? "bg-gradient-to-r from-red-500 to-pink-600 animate-pulse"
-                : "bg-gradient-to-r from-emerald-500 to-teal-600"
-            }`}
-          >
-            {isPlaying ? "멈춰!!!" : result !== null ? "다시 도전" : "시작하기"}
-          </button>
+                {m.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="text-slate-500 text-sm font-medium bg-slate-900/30 px-4 py-2 rounded-full">
-          {mode === "bar"
-            ? "정밀도: 0.01% 단위 체크"
-            : "정밀도: 0.02초 단위 체크"}
+        {/* 어둠과 폭발이 화면 전체를 덮도록 무대는 뒤에 깔고, 가운데 자리만 비워 둔다 */}
+        <TimingStage mode={mode} run={run} outcome={outcome} />
+        <div className="flex-1" />
+
+        <div className="pointer-events-none relative z-10 flex h-28 flex-col items-center justify-end px-4 text-center" aria-live="polite">
+          {outcome ? (
+            <div key={run?.id} className="animate-timing-result" style={{ animationDelay: `${HOLD[outcome.tier]}s` }}>
+              <p className={`text-lg font-extrabold ${PRAISE[outcome.tier].tone}`}>{PRAISE[outcome.tier].text}</p>
+              <p className="text-4xl font-extrabold tabular-nums text-strong">{outcome.score}점</p>
+              <p className="mt-1 text-sm font-semibold text-slate-300">{outcome.detail}</p>
+            </div>
+          ) : (
+            !playing && <p className="text-sm text-slate-400">{MODES.find((m) => m.value === mode)?.hint}</p>
+          )}
+        </div>
+
+        <div className="relative z-10 p-4">
+          {playing ? (
+            <p className="flex h-16 items-center justify-center">
+              <span className="rounded-full bg-slate-800 px-5 py-2.5 font-bold text-strong">아무 곳이나 눌러 멈추기</span>
+            </p>
+          ) : (
+            <button
+              onPointerDown={() => {
+                pressedRef.current = true;
+              }}
+              // detail 0 = 키보드 조작
+              onClick={(e) => (pressedRef.current || e.detail === 0) && start()}
+              className="h-16 w-full rounded-2xl bg-blue-600 text-xl font-extrabold text-white transition active:scale-95"
+            >
+              {outcome ? "다시 도전" : "시작"}
+            </button>
+          )}
+          <p className={`mt-2 h-5 text-center text-sm text-slate-400 ${playing ? "opacity-0" : ""}`}>
+            {best[mode] !== null && `최고 ${best[mode]}점`}
+          </p>
         </div>
       </div>
     </GameLayout>

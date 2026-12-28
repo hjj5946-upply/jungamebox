@@ -224,3 +224,23 @@ html {
 .animate-comment {
   animation: commentIn 0.18s ease-out;
 }
+
+/* 타이밍캐치 — 숨을 참은 뒤(폭발과 함께) 점수가 튀어나온다 */
+@keyframes timingResult {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-timing-result {
+  animation: timingResult 0.4s ease-out both;
+}

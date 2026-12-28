@@ -1,5 +1,3 @@
-import type { SyntheticEvent } from "react";
-
 /**
  * 이벤트가 "실제로 발생한" 시각을 반환한다.
  *
@@ -12,7 +10,7 @@ import type { SyntheticEvent } from "react";
  * time origin 을 쓰므로 서로 빼서 쓸 수 있다.
  * 아주 오래된 브라우저는 여기에 epoch ms 를 넣으므로 그 경우만 걸러낸다.
  */
-export function eventTime(e: SyntheticEvent): number {
+export function eventTime(e: { timeStamp: number }): number {
   const t = e.timeStamp;
   if (typeof t === "number" && t > 0 && t < 1e12) return t;
   return performance.now();
