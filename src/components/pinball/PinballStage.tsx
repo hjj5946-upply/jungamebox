@@ -67,7 +67,6 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
     let front: string | null = null; // 지금 당첨에 가장 가까운 사람
     let flipText: { name: string; color: string } | null = null;
     let flipAge = 0;
-    let openGates = 0;
     let last = performance.now();
     let raf = 0;
     let theme = syncNeonTheme();
@@ -113,16 +112,6 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
         engine.step();
       }
       lead = acc;
-
-      // 집합 문이 열리는 순간
-      const opened = engine.checkpoints.filter((c) => !c.body).length;
-      if (opened > openGates) {
-        const gate = engine.checkpoints[opened - 1];
-        openGates = opened;
-        for (let x = 0.5; x < WORLD_W; x += 1) sparks.burst(x, gate.y, "#facc15", 6, 8, 0.1, 0.7);
-        shake = Math.max(shake, 0.3);
-        vibrate([20, 30, 50]);
-      }
 
       // 앞사람이 바뀌면 알린다. 너무 자주 뜨지 않게 간격을 둔다
       flipAge += dt;
@@ -181,7 +170,14 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
       if (trailClock > 1 / 60) {
         trailClock = 0;
         engine.balls.forEach((ball, i) => {
-          if (!ball.body) return;
+          if (!ball.body) {
+            // 구멍으로 쏙 들어간 순간
+            if (trails[i].length > 0) {
+              sparks.burst(ball.x, engine.finishY + 0.3, ball.color, 12, 6, 0.1, 0.5);
+              trails[i].length = 0;
+            }
+            return;
+          }
           trails[i].push({ x: ball.x, y: ball.y });
           if (trails[i].length > TRAIL) trails[i].shift();
         });
@@ -279,6 +275,7 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
       for (const b of piece.boxes) {
         ctx.save();
         ctx.rotate(b.angle);
+        ctx.translate(b.dx ?? 0, 0);
         ctx.beginPath();
         if (piece.kind === "slider") {
           ctx.rect(-b.hw + 0.06, -b.hh + 0.06, b.hw * 2 - 0.12, b.hh * 2 - 0.12);
@@ -323,17 +320,24 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
 
     const drawFinish = () => {
       const y = engine.finishY;
-      const cell = 0.25;
-      for (const [x1, x2] of engine.finishSpans) {
-        const count = Math.round((x2 - x1) / cell);
-        const w = (x2 - x1) / count;
-        for (let row = 0; row < 2; row++) {
-          for (let i = 0; i < count; i++) {
-            ctx.fillStyle = (i + row) % 2 === 0 ? "#ffffff" : "#1f2937";
-            ctx.fillRect(x1 + i * w, y - cell + row * cell, w, cell);
-          }
+      const pulse = 0.35 + 0.15 * Math.sin(last / 180);
+      for (const [x1, x2] of engine.holes) {
+        const cx = (x1 + x2) / 2;
+        const rx = (x2 - x1) / 2;
+        drawGlow(ctx, "#facc15", cx, y + 0.5, 2.6, pulse);
+        // 구멍: 안쪽으로 갈수록 어둡다. 테두리 두께는 구멍 너비와 상관없이 같다
+        for (const [inset, color] of [[-0.12, "#facc15"], [0, "#3f3f46"], [0.14, "#18181b"], [0.28, "#000000"]] as const) {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.ellipse(cx, y + 0.55, rx - inset, 0.5 - inset, 0, 0, Math.PI * 2);
+          ctx.fill();
         }
-        drawGlow(ctx, "#facc15", (x1 + x2) / 2, y, 2.2, 0.35 + 0.15 * Math.sin(last / 180));
+        const count = Math.round((x2 - x1) / 0.25);
+        const cell = (x2 - x1) / count;
+        for (let i = 0; i < count; i++) {
+          ctx.fillStyle = i % 2 === 0 ? "#ffffff" : "#1f2937";
+          ctx.fillRect(x1 + i * cell, y - 0.12, cell, 0.24);
+        }
       }
     };
 
@@ -377,14 +381,6 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
         ctx.moveTo(0, engine.gateY);
         ctx.lineTo(WORLD_W, engine.gateY);
         strokeNeon(ctx, "#22d3ee", 0.14, 0.9);
-      }
-      for (const gate of engine.checkpoints) {
-        if (!gate.body || gate.y < top || gate.y > bottom) continue;
-        ctx.beginPath();
-        ctx.moveTo(0, gate.y);
-        ctx.lineTo(WORLD_W, gate.y);
-        // 공이 모이기 시작하면 깜빡인다
-        strokeNeon(ctx, "#facc15", 0.16, gate.waited > 0 ? 0.65 + 0.35 * Math.sin(last / 60) : 0.8);
       }
       if (bottom > engine.finishY) drawFinish();
       for (const piece of engine.pieces) {

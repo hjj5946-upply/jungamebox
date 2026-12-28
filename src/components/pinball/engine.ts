@@ -16,18 +16,18 @@ const GRAVITY = 9;
 const MAX_SPEED = 13;
 const GATE_Y = 4.6;
 const SECTION_GAP = 1.6;
+const SECTION_COUNT = 5;
+export const HOLE_DEPTH = 0.9; // 결승선을 지나 구멍 속으로 사라지는 깊이
 
 const STUCK_SEC = 1.6; // 이만큼 내려가지 못하면 톡 친다
 const GHOST_SEC = 5; // 그래도 못 내려가면 잠깐 장애물을 통과시킨다
 const GHOST_TIME = 0.3;
 
 // 따라잡기: 무리보다 앞서면 천천히, 뒤처지면 빨리 떨어진다. 위치만 보므로 누구에게나 똑같다
-const CATCH_UP = 0.09;
-const PULL_MIN = 0.5;
-const PULL_MAX = 1.9;
+const CATCH_UP = 0.13;
+const PULL_MIN = 0.4;
+const PULL_MAX = 2.2;
 
-const PIT = 3.6; // 집합 문 위에 비워 두는 높이
-const GATE_WAIT = { first: 4, last: 7 }; // 첫 공이 닿은 뒤 문이 기다려 주는 최대 시간(초)
 const TRAP_REST = 0.8; // 발판과 워프가 한 번 작동한 뒤 쉬는 시간(초)
 const TRAP_TIRE = 0.35; // 작동할 때마다 늘어나는 쉬는 시간. 마지막 공이 끝없이 튕기는 일을 막는다
 const TRAP_REST_MAX = 5;
@@ -42,6 +42,7 @@ export type Ball = BallSpec & {
   y: number;
   best: number; // 지금까지 가장 많이 내려간 y
   stuck: number;
+  anchor: { x: number; y: number }; // 결승 구간에서 멈춰 있는지 볼 때의 기준 자리
   ghost: number;
   rank: number | null; // 골인 순서 (1부터)
 };
@@ -51,17 +52,15 @@ export type Piece = {
   body: planck.Body;
   color: string;
   radius: number; // 원형(peg, bumper)일 때
-  boxes: { hw: number; hh: number; angle: number }[]; // 막대형일 때
+  boxes: { hw: number; hh: number; angle: number; dx?: number }[]; // 막대형일 때. dx 는 회전축에서 떨어진 거리
   flash: number; // 1 = 방금 부딪힘
   slide: { x: number; amp: number; speed: number; phase: number } | null;
-  swing: { amp: number; speed: number; phase: number } | null;
+  /** flick 이면 평소 rest 각도로 내려가 있다가 순간적으로 쳐올린다 */
+  swing: { amp: number; speed: number; phase: number; rest?: number; flick?: boolean } | null;
   warpTo: { x: number; y: number } | null;
   rest: number; // 발판·워프가 다시 작동하기까지 남은 시간
   uses: number; // 발판·워프가 작동한 횟수
 };
-
-/** 집합 문: 공이 모이면 한꺼번에 튀어 오르며 열린다. 벌어진 차이가 여기서 줄어든다. */
-export type Checkpoint = { y: number; body: planck.Body | null; waited: number };
 
 type Section = (y: number, color: string) => number;
 
@@ -70,6 +69,7 @@ const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
 // 지난 판에 나온 구간. 연달아 같은 구간이 나오지 않게 한다
 let lastSections: string[] = [];
+let lastFinale = -1;
 
 export type Hit = { piece: Piece; ball: Ball; speed: number; x: number; y: number };
 
@@ -83,7 +83,6 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
   let finishedCount = 0;
   let winner: Ball | null = null;
   let flip = false; // 구간을 좌우로 뒤집을지
-  const checkpoints: Checkpoint[] = [];
 
   /* ── 부품 ── */
   const addPiece = (
@@ -104,9 +103,9 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
     const piece: Piece = {
       kind, body, color,
       radius: options.radius ?? 0,
-      boxes: options.boxes ?? [],
+      boxes: (options.boxes ?? []).map((b) => ({ ...b, dx: (b.dx ?? 0) * side })),
       slide: options.slide ? { ...options.slide, x: mirror(options.slide.x), amp: options.slide.amp * side } : null,
-      swing: options.swing ?? null,
+      swing: options.swing ? { ...options.swing, amp: options.swing.amp * side, rest: (options.swing.rest ?? 0) * side } : null,
       warpTo: options.warpTo ?? null,
       flash: 0,
       rest: 0,
@@ -115,7 +114,7 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
     const surface = { isSensor: kind === "warp", friction: 0.05, restitution: kind === "bumper" ? 0.9 : kind === "peg" ? 0.5 : 0.25 };
     if (piece.radius > 0) body.createFixture(planck.Circle(piece.radius), surface);
     for (const b of piece.boxes) {
-      body.createFixture(planck.Box(b.hw, b.hh, planck.Vec2(0, 0), b.angle), surface);
+      body.createFixture(planck.Box(b.hw, b.hh, planck.Vec2(b.dx ?? 0, 0), b.angle), surface);
     }
     body.setUserData({ piece } satisfies UserData);
     pieces.push(piece);
@@ -147,6 +146,14 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
     addPiece("swing", x, y, color, {
       boxes: [{ hw: arm, hh: 0.1, angle: 0 }],
       swing: { amp: 0.75, speed: 2.4, phase },
+    });
+
+  /** 핀볼 플리퍼. dir 1 은 왼쪽에 달려 오른쪽을 향한다 */
+  const flipper = (x: number, y: number, length: number, dir: 1 | -1, phase: number) =>
+    addPiece("swing", x, y, "#facc15", {
+      angle: 0.5 * dir,
+      boxes: [{ hw: length / 2, hh: 0.13, angle: 0, dx: (length / 2) * dir }],
+      swing: { amp: -1.05 * dir, speed: 2.1, phase, rest: 0.5 * dir, flick: true },
     });
 
   /** 지그재그로 엇갈린 못. holes 는 못이 빠질 확률 */
@@ -283,11 +290,12 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
     },
   };
 
-  /* ── 결승 구간. 끝에서도 뒤집히도록 되돌리는 장치를 넣는다 ── */
-  let finishSpans: [number, number][] = [[0, WORLD_W]];
+  /* ── 결승 구간. 좁은 구멍, 넓은 구멍, 두 갈래가 판마다 섞여 나온다.
+     끝에서도 뒤집히도록 되돌리는 장치를 넣는다 ── */
+  let holes: [number, number][] = [];
   const RED = "#f87171";
   const finales: Section[] = [
-    // 깔때기 → 좁은 목
+    // 양쪽 내리막 → 가운데 구멍. 입구의 회전 막대가 순서를 뒤섞는다
     (y, color) => {
       pegRows(y, 3, color);
       kicker(2.6, y + 4, 0.5);
@@ -295,13 +303,36 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
       bar(0, y + 4.6, 3.9, y + 8.1, RED);
       bar(10, y + 4.6, 6.1, y + 8.1, RED);
       spinner(5, y + 6.2, 1.25, 3.4, RED);
-      bar(3.9, y + 8.1, 3.9, y + 11.2, RED);
-      bar(6.1, y + 8.1, 6.1, y + 11.2, RED);
-      kicker(5, y + 9.8, Math.random() < 0.5 ? 0.35 : -0.35, 0.42);
-      finishSpans = [[3.9, 6.1]];
-      return 11.4;
+      bar(3.9, y + 8.1, 3.9, y + 10, RED);
+      bar(6.1, y + 8.1, 6.1, y + 10, RED);
+      holes = [[3.9, 6.1]];
+      return 10;
     },
-    // 넓은 결승선: 발판 사이로 먼저 빠져나가는 공이 이긴다
+    // 핀볼대: 내리막 끝의 플리퍼 한 쌍이 구멍 앞에서 공을 쳐올린다
+    (y, color) => {
+      for (const [x, dy] of [[2.2, 1], [5, 0.2], [7.8, 1], [5, 3.2]]) bumper(x, y + dy, color, 0.62);
+      bar(0, y + 4.8, 2.8, y + 6.9, RED);
+      bar(10, y + 4.8, 7.2, y + 6.9, RED);
+      flipper(2.9, y + 7, 1.75, 1, 0);
+      flipper(7.1, y + 7, 1.75, -1, 1.3);
+      bar(0, y + 7.7, 3.9, y + 9.7, RED);
+      bar(10, y + 7.7, 6.1, y + 9.7, RED);
+      holes = [[3.9, 6.1]];
+      return 9.9;
+    },
+    // 긴 내리막 두 번 → 한쪽 구석의 구멍. 좌우는 판마다 바뀐다
+    (y, color) => {
+      for (const x of [1.5, 3.8, 6.1, 8.4]) peg(x, y, color);
+      bar(10, y + 1.2, 2.4, y + 3.8, RED);
+      kicker(5.2, y + 2.45, -0.33, 0.5);
+      bar(0, y + 5, 7.6, y + 8.6, RED);
+      kicker(4.6, y + 6.8, 0.44, 0.5);
+      swing(8.3, y + 6.2, 1.1, 0, color);
+      bar(7.6, y + 8.6, 7.6, y + 10, RED);
+      holes = [flip ? [0, 2.4] : [7.6, 10]];
+      return 10;
+    },
+    // 바닥 전체가 구멍: 발판 사이로 먼저 빠져나가는 공이 이긴다
     (y, color) => {
       for (const x of [1.6, 5, 8.4]) bumper(x, y + 0.8, color, 0.6);
       swing(3.2, y + 3.4, 1.6, 0, RED);
@@ -310,10 +341,10 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
       for (const x of [1.8, 5, 8.2]) kicker(x, y + 6.8, x === 5 ? 0.3 : (x - 5) * 0.1, 0.85);
       for (const x of [3.4, 6.6]) kicker(x, y + 9.2, (5 - x) * 0.2, 0.85);
       for (const x of [0.9, 5, 9.1]) bumper(x, y + 9.4, color, 0.4);
-      finishSpans = [[0, WORLD_W]];
+      holes = [[0, WORLD_W]];
       return 11.2;
     },
-    // 두 갈래 목
+    // 두 갈래 구멍
     (y, color) => {
       pegRows(y, 3, color);
       spinner(5, y + 4.6, 1.8, 3, RED);
@@ -322,38 +353,31 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
       bar(5, y + 7.2, 3.6, y + 8.4, RED);
       bar(5, y + 7.2, 6.4, y + 8.4, RED);
       for (const [x1, x2] of [[1.5, 3.6], [6.4, 8.5]]) {
-        bar(x1, y + 7.6, x1, y + 11.2, RED);
-        bar(x2, y + 8.4, x2, y + 11.2, RED);
+        // 바깥벽은 내리막 끝(7.6)에서, 안쪽 벽은 가운데 지붕 끝(8.4)에서 이어진다
+        bar(x1, y + (x1 < 5 ? 7.6 : 8.4), x1, y + 11.2, RED);
+        bar(x2, y + (x1 < 5 ? 8.4 : 7.6), x2, y + 11.2, RED);
         kicker((x1 + x2) / 2, y + 9.9, x1 < 5 ? 0.35 : -0.35, 0.42);
       }
-      finishSpans = [[1.5, 3.6], [6.4, 8.5]];
-      return 11.4;
+      holes = [[1.5, 3.6], [6.4, 8.5]];
+      return 11.2;
     },
   ];
 
-  /* ── 코스 조립: 두 구간 → 집합 문 → 두 구간 → 집합 문 → 결승 ── */
+  /* ── 코스 조립: 구간 다섯 개 → 결승 ── */
   const colors = shuffle(SECTION_COLORS);
-  const picked = shuffle(Object.keys(sections).filter((name) => !lastSections.includes(name))).slice(0, 4);
+  const picked = shuffle(Object.keys(sections).filter((name) => !lastSections.includes(name))).slice(0, SECTION_COUNT);
   lastSections = picked;
-
-  const checkpoint = (y: number) => {
-    const body = world.createBody({ position: planck.Vec2(WORLD_W / 2, y) });
-    body.createFixture(planck.Box(WORLD_W / 2, 0.1), { friction: 0.2, restitution: 0.1 });
-    checkpoints.push({ y, body, waited: 0 });
-  };
 
   let cursor = GATE_Y + 1.8;
   picked.forEach((name, i) => {
     flip = Math.random() < 0.5;
     cursor += sections[name](cursor, colors[i]) + SECTION_GAP;
-    if (i % 2 === 1) {
-      cursor += PIT - SECTION_GAP;
-      checkpoint(cursor);
-      cursor += 1.4;
-    }
   });
+  flip = Math.random() < 0.5;
+  const finaleY = cursor;
+  lastFinale = shuffle(finales.map((_, i) => i).filter((i) => i !== lastFinale))[0];
+  cursor += finales[lastFinale](cursor, colors[SECTION_COUNT]);
   flip = false;
-  cursor += finales[Math.floor(Math.random() * finales.length)](cursor, colors[4]);
   const finishY = cursor;
 
   // 양옆 벽
@@ -375,7 +399,7 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
     const y = GATE_Y - 0.5 - row * 0.56;
     const body = world.createDynamicBody({ position: planck.Vec2(x, y), linearDamping: 0.05, angularDamping: 0.5 });
     body.createFixture(planck.Circle(BALL_R), { density: 1, friction: 0.05, restitution: 0.42 });
-    const ball: Ball = { ...spec, id: i, body, x, y, best: y, stuck: 0, ghost: 0, rank: null };
+    const ball: Ball = { ...spec, id: i, body, x, y, best: y, stuck: 0, anchor: { x, y }, ghost: 0, rank: null };
     body.setUserData({ ball } satisfies UserData);
     return ball;
   });
@@ -419,25 +443,6 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
     }
   };
 
-  /** 앞에서부터 아직 닫힌 첫 문만 살핀다 */
-  const updateCheckpoint = () => {
-    const next = checkpoints.find((c) => c.body);
-    if (!next) return;
-    const racing = balls.filter((b) => b.rank === null);
-    const arrived = racing.filter((b) => b.y > next.y - PIT);
-    if (arrived.length === 0) return;
-    next.waited += STEP;
-    // 다 모였으면 잠깐 뜸을 들이고 연다
-    if (arrived.length === racing.length) next.waited = Math.max(next.waited, GATE_WAIT[mode] - 0.6);
-    if (next.waited < GATE_WAIT[mode]) return;
-    safeDestroy(world, next.body);
-    next.body = null;
-    for (const ball of arrived) {
-      ball.stuck = 0;
-      ball.body?.setLinearVelocity(planck.Vec2(rand(-3, 3), rand(-7.5, -1)));
-    }
-  };
-
   const tire = (piece: Piece) => {
     piece.rest = Math.min(TRAP_REST_MAX, TRAP_REST + piece.uses * TRAP_TIRE);
     piece.uses += 1;
@@ -471,8 +476,8 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
 
   return {
     balls,
-    checkpoints,
-    finishSpans,
+    holes,
+    finale: lastFinale,
     pieces,
     finishY,
     gateY: GATE_Y,
@@ -502,7 +507,11 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
         piece.flash = Math.max(0, piece.flash - STEP * 3.2);
         piece.rest = Math.max(0, piece.rest - STEP);
         const w = piece.swing;
-        if (w) piece.body.setAngularVelocity((Math.sin(time * w.speed + w.phase) * w.amp - piece.body.getAngle()) / STEP);
+        if (w) {
+          const wave = Math.sin(time * w.speed + w.phase);
+          const target = (w.rest ?? 0) + (w.flick ? Math.pow(Math.max(0, wave), 8) : wave) * w.amp;
+          piece.body.setAngularVelocity((target - piece.body.getAngle()) / STEP);
+        }
         const s = piece.slide;
         if (s) {
           const target = s.x + Math.sin(time * s.speed + s.phase) * s.amp;
@@ -512,7 +521,6 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
 
       if (!gate) {
         catchUp();
-        updateCheckpoint();
       }
 
       const firstNew = hits.length;
@@ -524,7 +532,6 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
         react(hits[i]);
       }
 
-      const closed = checkpoints.find((c) => c.body);
       for (const ball of balls) {
         const body = ball.body;
         if (!body) continue;
@@ -532,8 +539,11 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
         ball.x = p.x;
         ball.y = p.y;
 
-        if (ball.rank === null && p.y > finishY) finish(ball);
-        if (p.y > finishY + 9) {
+        if (ball.rank === null && p.y > finishY) {
+          finish(ball);
+          body.setLinearVelocity(planck.Vec2(0, 5)); // 옆으로 비껴 나가지 않고 구멍으로 쏙 들어간다
+        }
+        if (p.y > finishY + HOLE_DEPTH) {
           safeDestroy(world, body);
           ball.body = null;
           continue;
@@ -549,8 +559,18 @@ export function createEngine(specs: BallSpec[], mode: WinMode) {
           ball.ghost -= STEP;
           body.setLinearVelocity(planck.Vec2(0, 5));
           if (ball.ghost <= 0) setGhost(ball, false);
-        } else if (closed && p.y > closed.y - PIT && p.y < closed.y) {
-          ball.stuck = 0; // 문 앞에서 기다리는 중
+        } else if (p.y > finaleY) {
+          // 결승에서는 튕겨 오르느라 못 내려가는 일이 흔하다. 벽을 통과시키지 않고, 정말 멈춘 공만 톡 친다
+          if (Math.hypot(p.x - ball.anchor.x, p.y - ball.anchor.y) > 0.6) {
+            ball.anchor = { x: p.x, y: p.y };
+            ball.stuck = 0;
+          } else {
+            ball.stuck += STEP;
+            if (ball.stuck > STUCK_SEC) {
+              ball.stuck = 0;
+              body.setLinearVelocity(planck.Vec2((Math.random() - 0.5) * 8, -2 - Math.random() * 3));
+            }
+          }
           ball.best = p.y;
         } else if (p.y > ball.best + 0.3) {
           ball.best = p.y;

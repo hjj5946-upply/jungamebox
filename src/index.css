@@ -189,3 +189,38 @@ html {
 .animate-unfold {
   animation: unfold 0.5s ease-out;
 }
+
+/* 무기강화 — 망치에 맞은 듯 크게 찍혔다가 제자리로 돌아온다 */
+@keyframes forgePop {
+  0% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(0.92);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-forge-pop {
+  animation: forgePop 0.28s ease-out;
+}
+
+/* 1빠정하기 — 새 중계 멘트가 옆에서 밀고 들어온다 */
+@keyframes commentIn {
+  from {
+    transform: translateX(18px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-comment {
+  animation: commentIn 0.18s ease-out;
+}
