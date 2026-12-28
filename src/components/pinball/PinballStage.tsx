@@ -17,19 +17,16 @@ type Props = {
 const COUNTDOWN = 3; // 초
 const TRAIL = 14; // 꼬리 길이(점 개수)
 const TRAIL_LAYERS = [[1, 0.5, 0.22], [0.65, 1, 0.22], [0.35, 1.5, 0.28]] as const; // 길이 비율, 굵기, 진하기
-const SLOW_RANGE = 5.5; // 결승선까지 이만큼 남으면 슬로모션
+const SLOW_RANGE = 4; // 결승선까지 이만큼 남으면 슬로모션
+const SLOW_BUDGET = 5; // 슬로모션을 쓰는 총 시간(초). 결승선 앞에서 여러 번 튕겨도 늘어지지 않게 한다
+const FLIP_GAP = 1.4; // 역전 문구 사이의 최소 간격(초)
+const FLIP_SHOW = 1.1; // 역전 문구가 떠 있는 시간(초)
 const RESULT_DELAY = 1.3; // 승부가 난 뒤 결과 창이 뜨기까지(초)
 const FONT = '"Pretendard Variable", Pretendard, sans-serif';
 
-/** 결과를 정하는 공. 1등 뽑기는 선두, 꼴찌 뽑기는 맨 뒤를 따라간다. */
-function pickFocus(balls: Ball[], mode: WinMode): Ball | null {
-  let focus: Ball | null = null;
-  for (const ball of balls) {
-    if (ball.rank !== null) continue;
-    if (!focus || (mode === "first" ? ball.y > focus.y : ball.y < focus.y)) focus = ball;
-  }
-  return focus;
-}
+/** 아직 달리는 공을 당첨에 가까운 순서로. 1등 뽑기는 선두부터, 꼴찌 뽑기는 맨 뒤부터 */
+const contenders = (balls: Ball[], mode: WinMode) =>
+  balls.filter((b) => b.rank === null).sort((a, b) => (mode === "first" ? b.y - a.y : a.y - b.y));
 
 export default function PinballStage({ balls, mode, speed, onResult }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -66,6 +63,11 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
     let lead = 0; // 지난 계산 뒤 흐른 시간. 이만큼 앞당겨 그려 슬로모션도 매끄럽다
     let trailClock = 0;
     let lastVibeAt = 0;
+    let slowLeft = SLOW_BUDGET;
+    let front: string | null = null; // 지금 당첨에 가장 가까운 사람
+    let flipText: { name: string; color: string } | null = null;
+    let flipAge = 0;
+    let openGates = 0;
     let last = performance.now();
     let raf = 0;
     let theme = syncNeonTheme();
@@ -93,11 +95,16 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
         }
       }
 
-      const focus = pickFocus(engine.balls, mode);
+      const racing = contenders(engine.balls, mode);
+      const focus: Ball | null = racing[0] ?? null;
+      const rival: Ball | null = racing[1] ?? null;
       const winner = engine.winner;
-      const nearEnd = !winner && focus !== null && engine.gateOpen &&
-        engine.finishY - focus.y < SLOW_RANGE &&
-        (mode === "first" || engine.balls.filter((b) => b.rank === null).length <= 2);
+      // 승부를 가르는 공: 1등 뽑기는 선두, 꼴찌 뽑기는 맨 뒤 사람 말고 하나 남은 다른 사람의 공
+      const others = focus ? racing.filter((b) => b.name !== focus.name) : [];
+      const decider = mode === "first" ? focus : others.length === 1 ? others[0] : null;
+      const nearEnd = !winner && engine.gateOpen && decider !== null &&
+        engine.finishY - decider.y < SLOW_RANGE && slowLeft > 0;
+      if (nearEnd) slowLeft -= dt;
       const timeScale = winner ? (sinceWin < 0.7 ? 0.2 : 1) : nearEnd ? 0.35 : speedRef.current;
 
       acc += dt * timeScale;
@@ -107,8 +114,38 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
       }
       lead = acc;
 
+      // 집합 문이 열리는 순간
+      const opened = engine.checkpoints.filter((c) => !c.body).length;
+      if (opened > openGates) {
+        const gate = engine.checkpoints[opened - 1];
+        openGates = opened;
+        for (let x = 0.5; x < WORLD_W; x += 1) sparks.burst(x, gate.y, "#facc15", 6, 8, 0.1, 0.7);
+        shake = Math.max(shake, 0.3);
+        vibrate([20, 30, 50]);
+      }
+
+      // 앞사람이 바뀌면 알린다. 너무 자주 뜨지 않게 간격을 둔다
+      flipAge += dt;
+      if (engine.gateOpen && !winner && focus && focus.name !== front && (front === null || flipAge > FLIP_GAP)) {
+        if (front !== null) {
+          flipText = { name: focus.name, color: focus.color };
+          flipAge = 0;
+          sparks.ring(focus.x, focus.y, focus.color, 7, 0.5);
+        }
+        front = focus.name;
+      }
+
       for (const hit of engine.takeHits()) {
-        if (hit.piece.kind === "bumper") {
+        if (hit.piece.kind === "warp") {
+          // 순간이동한 자리까지 꼬리가 이어지지 않게 비운다
+          trails[hit.ball.id].length = 0;
+          for (const p of [hit, hit.ball]) {
+            sparks.burst(p.x, p.y, hit.piece.color, 14, 7, 0.1, 0.6);
+            sparks.ring(p.x, p.y, hit.piece.color, 6, 0.4);
+          }
+        } else if (hit.piece.kind === "kicker") {
+          if (hit.piece.flash > 0.9) sparks.burst(hit.x, hit.y, hit.piece.color, 12, 8, 0.1, 0.5);
+        } else if (hit.piece.kind === "bumper") {
           sparks.burst(hit.x, hit.y, hit.ball.color, 10, 7, 0.1, 0.5);
           sparks.ring(hit.piece.body.getPosition().x, hit.piece.body.getPosition().y, hit.piece.color, 5, 0.35);
         } else if (hit.speed > 5) {
@@ -155,16 +192,39 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
       whiteout = Math.max(0, whiteout - dt * 1.6);
 
       // 카메라
-      const target = winner && sinceWin < 2.5 ? winner : focus;
-      const viewH = height / ((width / WORLD_W) * camera.zoom);
-      const zoom = nearEnd || (winner && sinceWin < 2.5) ? 1.5 : 1;
+      const celebrating = winner !== null && sinceWin < 2.5;
+      const baseH = height / (width / WORLD_W); // 확대하지 않았을 때 보이는 높이
+      let zoom = 1;
+      let wantX = WORLD_W / 2;
+      let wantY = engine.finishY;
+      if (!engine.gateOpen) {
+        wantY = baseH * 0.36;
+      } else if (celebrating) {
+        zoom = 1.5;
+        wantX = winner.x;
+        wantY = winner.y;
+      } else if (nearEnd && focus) {
+        // 막판에는 승부를 겨루는 두 공을 한 화면에 담는다
+        const other = (mode === "first" ? rival : decider) ?? focus;
+        zoom = Math.min(1.5, Math.max(1, Math.min(
+          (baseH * 0.6) / (Math.abs(focus.y - other.y) + 1),
+          WORLD_W / (Math.abs(focus.x - other.x) + 3)
+        )));
+        wantX = (focus.x + other.x) / 2;
+        wantY = (focus.y + other.y) / 2;
+      } else if (focus && mode === "first") {
+        wantY = focus.y; // 위로는 쫓아오는 공, 아래로는 앞으로 갈 길
+      } else if (focus) {
+        // 꼴찌를 화면 위쪽에 두고 앞서가는 공까지 보여 준다. 무리가 길면 조금 물러난다
+        const spread = racing[racing.length - 1].y - focus.y;
+        zoom = Math.min(1, Math.max(0.8, (baseH * 0.65) / Math.max(1, spread)));
+        wantY = focus.y + (baseH / zoom) * 0.24;
+      }
       const follow = 1 - Math.exp(-dt * (nearEnd || winner ? 6 : 3.5));
       camera.zoom += (zoom - camera.zoom) * (1 - Math.exp(-dt * 3));
       const viewW = WORLD_W / camera.zoom;
-      const wantX = zoom > 1 && target ? target.x : WORLD_W / 2;
-      const wantY = !engine.gateOpen ? viewH * 0.36 : target ? target.y + viewH * 0.08 : engine.finishY;
       camera.x += (wantX - camera.x) * follow;
-      camera.x = Math.min(WORLD_W - viewW / 2, Math.max(viewW / 2, camera.x));
+      camera.x = viewW >= WORLD_W ? WORLD_W / 2 : Math.min(WORLD_W - viewW / 2, Math.max(viewW / 2, camera.x));
       camera.y += (Math.min(engine.finishY + 1, wantY) - camera.y) * follow;
       return focus;
     };
@@ -175,6 +235,17 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
       const v = piece.body.getLinearVelocity();
       const x = p.x + v.x * lead;
       const y = p.y;
+      if (piece.kind === "warp") {
+        const ready = piece.rest <= 0 ? 1 : 0.35;
+        drawGlow(ctx, piece.color, x, y, piece.radius * (2 + piece.flash * 2), 0.6 * ready + piece.flash * 0.4);
+        for (let i = 0; i < 3; i++) {
+          const spin = last / 260 + i * 2.1;
+          ctx.beginPath();
+          ctx.arc(x, y, piece.radius * (1 - i * 0.28), spin, spin + 4.2);
+          strokeNeon(ctx, piece.color, 0.08, 0.9 * ready);
+        }
+        return;
+      }
       if (piece.radius > 0) {
         const pop = piece.kind === "bumper" ? 1 + piece.flash * 0.18 : 1;
         drawGlow(ctx, piece.color, x, y, piece.radius * (2.2 + piece.flash * 2.2), 0.35 + piece.flash * 0.65);
@@ -197,6 +268,12 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
         return;
       }
       ctx.save();
+      if (piece.kind === "shutter") {
+        // 벽 밖으로 나간 부분은 그리지 않는다
+        ctx.beginPath();
+        ctx.rect(0, y - 1, WORLD_W, 2);
+        ctx.clip();
+      }
       ctx.translate(x, y);
       ctx.rotate(piece.body.getAngle() + piece.body.getAngularVelocity() * lead);
       for (const b of piece.boxes) {
@@ -210,6 +287,23 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
           ctx.fill();
           ctx.globalAlpha = 1;
           strokeNeon(ctx, piece.color, 0.1, 0.8);
+        } else if (piece.kind === "kicker") {
+          // 작동할 수 있으면 밝고, 쉬는 동안은 어둡다
+          const lift = -piece.flash * 0.35;
+          ctx.moveTo(-b.hw + 0.12, lift);
+          ctx.lineTo(b.hw - 0.12, lift);
+          strokeNeon(ctx, piece.color, 0.24, piece.rest > 0 ? 0.3 + piece.flash * 0.7 : 1);
+          ctx.beginPath();
+          for (const cx of [-b.hw * 0.45, 0, b.hw * 0.45]) {
+            ctx.moveTo(cx - 0.12, lift - 0.24);
+            ctx.lineTo(cx, lift - 0.4);
+            ctx.lineTo(cx + 0.12, lift - 0.24);
+          }
+          ctx.strokeStyle = piece.color;
+          ctx.globalAlpha = piece.rest > 0 ? 0.2 : 0.9;
+          ctx.lineWidth = 0.07;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
         } else {
           ctx.moveTo(-b.hw + 0.08, 0);
           ctx.lineTo(b.hw - 0.08, 0);
@@ -217,7 +311,7 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
         }
         ctx.restore();
       }
-      if (piece.kind === "spinner") {
+      if (piece.kind === "spinner" || piece.kind === "swing") {
         drawGlow(ctx, piece.color, 0, 0, 0.7, 0.9);
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
@@ -230,13 +324,17 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
     const drawFinish = () => {
       const y = engine.finishY;
       const cell = 0.25;
-      for (let row = 0; row < 2; row++) {
-        for (let i = 0; i < 8; i++) {
-          ctx.fillStyle = (i + row) % 2 === 0 ? "#ffffff" : "#1f2937";
-          ctx.fillRect(4 + i * cell, y - cell + row * cell, cell, cell);
+      for (const [x1, x2] of engine.finishSpans) {
+        const count = Math.round((x2 - x1) / cell);
+        const w = (x2 - x1) / count;
+        for (let row = 0; row < 2; row++) {
+          for (let i = 0; i < count; i++) {
+            ctx.fillStyle = (i + row) % 2 === 0 ? "#ffffff" : "#1f2937";
+            ctx.fillRect(x1 + i * w, y - cell + row * cell, w, cell);
+          }
         }
+        drawGlow(ctx, "#facc15", (x1 + x2) / 2, y, 2.2, 0.35 + 0.15 * Math.sin(last / 180));
       }
-      drawGlow(ctx, "#facc15", WORLD_W / 2, y, 2.2, 0.35 + 0.15 * Math.sin(last / 180));
     };
 
     const text = (value: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = "center") => {
@@ -279,6 +377,14 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
         ctx.moveTo(0, engine.gateY);
         ctx.lineTo(WORLD_W, engine.gateY);
         strokeNeon(ctx, "#22d3ee", 0.14, 0.9);
+      }
+      for (const gate of engine.checkpoints) {
+        if (!gate.body || gate.y < top || gate.y > bottom) continue;
+        ctx.beginPath();
+        ctx.moveTo(0, gate.y);
+        ctx.lineTo(WORLD_W, gate.y);
+        // 공이 모이기 시작하면 깜빡인다
+        strokeNeon(ctx, "#facc15", 0.16, gate.waited > 0 ? 0.65 + 0.35 * Math.sin(last / 60) : 0.8);
       }
       if (bottom > engine.finishY) drawFinish();
       for (const piece of engine.pieces) {
@@ -357,6 +463,22 @@ export default function PinballStage({ balls, mode, speed, onResult }: Props) {
           ctx.fill();
           text(name, 31, y, 12, theme.ink, "left");
         });
+        if (mode === "last" && !engine.winner) {
+          const left = engine.balls.filter((b) => b.rank === null).length;
+          text(`남은 공 ${left}개`, 17, 39 + top5.length * 18 + 4, 11, theme.ink, "left");
+        }
+
+        if (flipText && flipAge < FLIP_SHOW && !engine.winner) {
+          const pop = 1 + 0.5 * Math.max(0, 1 - flipAge * 7);
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, (FLIP_SHOW - flipAge) * 4);
+          ctx.translate(width / 2, 58);
+          ctx.scale(pop, pop);
+          drawGlow(ctx, flipText.color, 0, 0, 80, 0.5);
+          text(mode === "first" ? "역전!" : "꼴찌 교체!", 0, -11, 14, theme.ink);
+          text(flipText.name, 0, 12, 24, theme.dark ? flipText.color : theme.ink);
+          ctx.restore();
+        }
 
         // 오른쪽 진행 표시
         const barTop = 16;
