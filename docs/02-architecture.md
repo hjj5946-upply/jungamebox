@@ -68,6 +68,8 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 |---|---|---|
 | localStorage | `jgb-theme-mode` | 테마(`light`, `dark`, `system`). 직접 고른 값만 저장 |
 | localStorage | `jgb-memory-best-4` / `-6` / `-8` | 기억력 테스트 최고 기록 |
+| localStorage | `jgb-stroop-best` | 스투룹테스트 최고 점수 |
+| localStorage | `jgb-math-best` | 암산의 달인 최고 기록(기와 장수) |
 
 ## 테마
 
@@ -84,7 +86,7 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 
 | 방식 | 사용처 |
 |---|---|
-| GSAP | 무기강화(`components/forge/`), 카드, 빙고, `PixelDrift` |
+| GSAP | 무기강화(`components/forge/`), 빙고, `PixelDrift` |
 | planck-js | 주사위, 로또, 핀볼, 제비뽑기 |
 | Canvas | 로또, 핀볼, 사다리, 제비뽑기, `Confetti` |
 | 자체 물리 + rAF | 돌려돌림판 |
