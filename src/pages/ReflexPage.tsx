@@ -1,59 +1,29 @@
 // src/pages/ReflexPage.tsx
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type MouseEvent,
-  type PointerEvent,
-} from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type MouseEvent, type PointerEvent } from "react";
+import { flushSync } from "react-dom";
 import GameLayout from "../layouts/GameLayout";
 import ReflexLeaderboardPanel from "../components/ReflexLeaderboardPanel";
+import Gunman from "../components/duel/Gunman";
+import { ANIMAL_RANKS, RIVALS, pickDelay, readDuel, rivalTime, saveDuel } from "../components/duel/duel";
 import { recordReflexScore } from "../lib/reflex";
 import { validateNickname, NICKNAME_MAX } from "../lib/nickname";
 import { eventTime } from "../lib/eventTime";
+import { vibrate } from "../lib/vibrate";
 
-type Phase = "idle" | "waiting" | "ready" | "toosoon" | "result";
+// shot: 둘 다 쏜 직후. 누가 빨랐는지 잠깐 숨긴다
+type Phase = "idle" | "waiting" | "ready" | "toosoon" | "shot" | "result";
+type Round = { mine: number; rival: number; record: boolean };
 
-const MIN_DELAY = 800; // 하한: 시작 직후 곧바로 뜨는 것만 막는다
-const MAX_DELAY = 7000; // 상한: 드물게만 닿는 꼬리 끝
-const MEAN_EXTRA = 1600; // 하한 위에 더해지는 지수분포의 평균
-
-// 대기 시간을 지수분포에서 뽑는다.
-// 기존 균등분포(1200~3500)는 평균이 2.35초로 뻔하고 상한이 낮아
-// "이쯤이면 뜬다"고 미리 찍는 플레이가 통했다.
-// 지수분포는 무기억성이라 이미 얼마나 기다렸든 다음 순간 신호가 뜰 확률이
-// 항상 같아서, 원리적으로 예측이 성립하지 않는다.
-// 상한 초과 시 클램프하지 않고 다시 뽑는다 — 클램프하면 MAX_DELAY 에 값이
-// 뭉쳐서 그 지점 자체가 또 하나의 예측 가능한 타이밍이 되어버린다.
-function pickDelay(): number {
-  for (let i = 0; i < 32; i++) {
-    // 1 - Math.random() 으로 (0, 1] 범위를 만들어 log(0) = -Infinity 를 피한다
-    const delay = MIN_DELAY - Math.log(1 - Math.random()) * MEAN_EXTRA;
-    if (delay <= MAX_DELAY) return Math.round(delay);
-  }
-  return MAX_DELAY; // 32회 연속 상한 초과 — 확률상 사실상 도달하지 않는다
-}
-
-const WAITING_BG_POOL = [
-  "bg-red-700",
-  "bg-blue-700",
-  "bg-purple-700",
-  "bg-pink-700",
-  "bg-teal-700",
-  "bg-amber-700",
-  "bg-rose-700",
-  "bg-indigo-700",
-  "bg-cyan-700",
-  "bg-lime-700",
-];
-
+const SHOT_MS = 650;
+const MEDALS = ["🥇", "🥈", "🥉"];
 
 export default function ReflexPage() {
   const [phase, setPhase] = useState<Phase>("idle");
-  const [latency, setLatency] = useState<number | null>(null);
+  const [round, setRound] = useState<Round | null>(null);
   const [history, setHistory] = useState<number[]>([]);
-  const [waitingBg, setWaitingBg] = useState<string>("bg-slate-800");
+  const [save, setSave] = useState(readDuel);
+  // 지금 상대. 다 이긴 뒤에는 고양이와 계속 겨룬다
+  const [level, setLevel] = useState(() => Math.min(readDuel().beaten, RIVALS.length - 1));
   const [showRanking, setShowRanking] = useState(false);
 
   const [nickname, setNickname] = useState("");
@@ -63,8 +33,11 @@ export default function ReflexPage() {
   const timeoutRef = useRef<number | null>(null);
   // 한 라운드에 기록이 두 번 제출되는 것을 막는 가드
   const submittedRef = useRef(false);
-  // 마지막으로 누른 탭이 라운드를 끝낸 탭인지 (onRetryClick 참고)
+  // 마지막으로 누른 탭이 라운드를 끝낸 탭인지 (onNextClick 참고)
   const endedByTapRef = useRef(false);
+
+  const rival = RIVALS[level];
+  const won = round !== null && round.mine <= round.rival;
 
   useEffect(
     () => () => {
@@ -73,368 +46,260 @@ export default function ReflexPage() {
     []
   );
 
-
-  const onChangeNickname = (e: ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value;
-    setNickname(value);
-    setNicknameError(validateNickname(value));
+  const later = (run: () => void, ms: number) => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    timeoutRef.current = window.setTimeout(run, ms);
   };
 
-  const scheduleReady = () => {
-    const delay = pickDelay();
-    timeoutRef.current = window.setTimeout(() => {
-      setPhase("ready");
-      startAtRef.current = performance.now();
-    }, delay);
+  const onChangeNickname = (e: ChangeEvent<HTMLInputElement>) => {
+    setNickname(e.target.value);
+    setNicknameError(validateNickname(e.target.value));
   };
 
   const startWaiting = () => {
-    const rnd =
-      WAITING_BG_POOL[Math.floor(Math.random() * WAITING_BG_POOL.length)];
-    setWaitingBg(rnd);
-    setLatency(null);
+    setRound(null);
     setPhase("waiting");
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
     startAtRef.current = null;
     submittedRef.current = false;
-    scheduleReady();
+    later(() => {
+      // 신호가 화면에 반영된 뒤에 시간을 재기 시작한다
+      flushSync(() => setPhase("ready"));
+      startAtRef.current = performance.now();
+    }, pickDelay());
+  };
+
+  const failEarly = () => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    vibrate([40, 40, 40]);
+    setPhase("toosoon");
   };
 
   const onTapArea = (e: PointerEvent<HTMLDivElement>) => {
-    // 랭킹 화면일 때는 터치 무시 (안 렌더되지만 안전장치)
-    if (showRanking) return;
-    // 마우스는 왼쪽 버튼만
-    if (e.button !== 0) return;
-
+    if (e.button !== 0) return; // 마우스는 왼쪽 버튼만
     endedByTapRef.current = phase === "waiting" || phase === "ready";
 
     if (phase === "waiting") {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      setPhase("toosoon");
+      failEarly();
       return;
     }
-    if (phase === "ready") {
-      const startAt = startAtRef.current;
-      // 신호 시각을 모르면 기록을 만들지 않는다.
-      // (이전에는 여기서 현재 시각을 대입해 0ms 기록을 만들어냈다)
-      if (startAt === null) {
-        setPhase("toosoon");
-        return;
-      }
-      // 다시 그려지기 전에 두 번째 손가락 등이 또 기록하는 것을 막는다
-      if (submittedRef.current) return;
+    // 다시 그려지기 전에 두 번째 손가락 등이 또 기록하는 것을 막는다
+    if (phase !== "ready" || submittedRef.current) return;
 
-      const raw = eventTime(e) - startAt;
-      /* 음수 = 신호가 뜨기 전에 누른 것. 이벤트 처리가 밀려 ready 로 넘어온
-       * 경우이므로 기록이 아니라 실패로 처리한다.
-       * (이전에는 Math.max(0, ...) 로 0ms 만점 기록이 되었다) */
-      if (raw < 0) {
-        setPhase("toosoon");
-        return;
-      }
+    const startAt = startAtRef.current;
+    const raw = startAt === null ? -1 : eventTime(e) - startAt;
+    // 신호가 뜨기 전에 누른 것이 늦게 처리된 경우. 기록이 아니라 실패다
+    if (raw < 0) {
+      failEarly();
+      return;
+    }
 
-      submittedRef.current = true;
-      const ms = Math.round(raw);
-
-      setLatency(ms);
+    submittedRef.current = true;
+    const mine = Math.round(raw);
+    const result: Round = { mine, rival: rivalTime(rival), record: save.best === null || mine < save.best };
+    const win = mine <= result.rival;
+    setRound(result);
+    setPhase("shot");
+    vibrate(35);
+    later(() => {
       setPhase("result");
-      setHistory((prev) => [...prev, ms].slice(-5));
+      setHistory((prev) => [...prev, mine].slice(-5));
+      vibrate(win ? [30, 40, 90] : 180);
+    }, SHOT_MS);
 
-      const safeNickname = nickname.trim() || "NONAME";
-      recordReflexScore(ms, safeNickname).catch((err) =>
-        console.error("[Reflex] failed to save score", err)
-      );
+    const next = {
+      best: result.record ? mine : save.best,
+      beaten: win ? Math.max(save.beaten, level + 1) : save.beaten,
+    };
+    setSave(next);
+    saveDuel(next);
 
-      return;
-    }
+    recordReflexScore(mine, nickname.trim() || "NONAME").catch((err) =>
+      console.error("[Reflex] failed to save score", err)
+    );
   };
 
   const onStartClick = () => {
     const err = validateNickname(nickname);
-    if (err) {
-      setNicknameError(err);
-      return;
-    }
-    setNicknameError(null);
-    startWaiting();
+    setNicknameError(err);
+    if (!err) startWaiting();
   };
 
-  const onRetryClick = (e: MouseEvent<HTMLButtonElement>) => {
+  const onNextClick = (e: MouseEvent<HTMLButtonElement>) => {
     // 라운드를 끝낸 탭에서 손을 떼면, 그 자리에 새로 나타난 이 버튼으로 click 이 들어온다.
     // 버튼을 새로 누른 것이 아니므로 무시한다. (detail 0 = 키보드 조작은 허용)
     if (endedByTapRef.current && e.detail !== 0) return;
+    if (won) setLevel((v) => Math.min(v + 1, RIVALS.length - 1));
     startWaiting();
   };
 
-  const areaBg =
-    phase === "ready"
-      ? "bg-[#47ed8a]"
-      : phase === "waiting"
-      ? waitingBg
-      : phase === "toosoon"
-      ? "bg-amber-700"
-      : phase === "result"
-      ? "bg-indigo-700"
-      : "bg-slate-800";
+  if (showRanking) {
+    return (
+      <GameLayout title="반사신경">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-strong">🏆 반사신경 랭킹 (상위 10개)</h2>
+          <button
+            onClick={() => setShowRanking(false)}
+            className="rounded-md border border-slate-600 bg-slate-800 px-3 py-1.5 text-[12px] text-slate-100 transition hover:bg-slate-700"
+          >
+            닫기
+          </button>
+        </div>
+        <ReflexLeaderboardPanel />
+        <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
+          <h3 className="mb-3 text-center text-sm font-bold text-strong">🌍 세계에서 가장 빠른 반사신경 순위</h3>
+          <ol className="space-y-2">
+            {ANIMAL_RANKS.map(([name, note], i) => (
+              <li key={name} className="flex items-center gap-3 rounded-lg bg-amber-500/10 p-2.5">
+                <span className="w-7 text-center text-lg font-bold text-strong">{MEDALS[i] ?? i + 1}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-strong">{name}</span>
+                  <span className="block text-xs text-slate-400">{note}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </GameLayout>
+    );
+  }
 
-  const startDisabled = !!nicknameError || !nickname.trim();
+  const live = phase === "waiting" || phase === "ready" || phase === "shot";
+  const drawn = phase === "shot" || phase === "result";
+  const ended = phase === "result";
+  // 신호는 전환 효과 없이 한 번에 바뀌어야 한다
+  const tone =
+    phase === "ready" ? "bg-[#ffe600]" : phase === "shot" ? "bg-white" : phase === "waiting" ? "bg-[#2b1436]" : "";
 
   return (
     <GameLayout title="반사신경">
-      <div className="flex flex-col">
-        {showRanking ? (
-          <>
-            {/* 세계에서 가장 빠른 반사신경 순위 */}
-            <div className="mb-4 p-4 rounded-xl bg-gradient-to-br from-amber-500/15 to-orange-500/15 border border-amber-500/40">
-              <h3 className="text-strong text-sm font-bold mb-3 text-center">
-                🌍 세계에서 가장 빠른 반사신경 순위
-              </h3>
-              <div className="max-h-64 overflow-y-auto space-y-2 pr-2">
-                <div className="flex items-center gap-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
-                  <div className="text-2xl">🥇</div>
-                  <div className="flex-1">
-                    <div className="text-strong font-semibold text-sm">1위. 고양이</div>
-                    <div className="text-slate-400 text-xs">20 ~ 60 ms (위협 회피, 착지 반사, 먹이 포획)</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
-                  <div className="text-2xl">🥈</div>
-                  <div className="flex-1">
-                    <div className="text-strong font-semibold text-sm">2위. 사마귀</div>
-                    <div className="text-slate-400 text-xs">15 ~ 70 ms (먹이 포획 - 사냥팔 발사)</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
-                  <div className="text-2xl">🥉</div>
-                  <div className="flex-1">
-                    <div className="text-strong font-semibold text-sm">3위. 뱀 (독사류)</div>
-                    <div className="text-slate-400 text-xs">44 ~ 70 ms (공격 및 물기 반사)</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
-                  <div className="text-lg font-bold text-strong w-6">4</div>
-                  <div className="flex-1">
-                    <div className="text-strong font-semibold text-sm">4위. 집파리 / 모기</div>
-                    <div className="text-slate-400 text-xs">30 ~ 50 ms (기류 감지 후 탈출 반사)</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
-                  <div className="text-lg font-bold text-strong w-6">5</div>
-                  <div className="flex-1">
-                    <div className="text-strong font-semibold text-sm">5위. 개 (민첩한 품종)</div>
-                    <div className="text-slate-400 text-xs">80 ~ 200 ms (던진 물체 포획, 위협 감지 및 반응)</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
-                  <div className="text-lg font-bold text-strong w-6">6</div>
-                  <div className="flex-1">
-                    <div className="text-strong font-semibold text-sm">6위. 토끼</div>
-                    <div className="text-slate-400 text-xs">약 100 ms (포식자 회피를 위한 도약 및 방향 전환)</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
-                  <div className="text-lg font-bold text-strong w-6">7</div>
-                  <div className="flex-1">
-                    <div className="text-strong font-semibold text-sm">7위. 다람쥐</div>
-                    <div className="text-slate-400 text-xs">약 100 ~ 150 ms (빠른 경계 및 움직임)</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
-                  <div className="text-lg font-bold text-strong w-6">8</div>
-                  <div className="flex-1">
-                    <div className="text-strong font-semibold text-sm">8위. 인간 (최상급 선수)</div>
-                    <div className="text-slate-400 text-xs">100 ~ 200 ms (시각/청각 반응 - e스포츠, F1 등)</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
-                  <div className="text-lg font-bold text-strong w-6">9</div>
-                  <div className="flex-1">
-                    <div className="text-strong font-semibold text-sm">9위. 인간 (평균)</div>
-                    <div className="text-slate-400 text-xs">250 ~ 500 ms (시각/청각 반응 - 일반적인 측정)</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30">
-                  <div className="text-lg font-bold text-strong w-6">10</div>
-                  <div className="flex-1">
-                    <div className="text-strong font-semibold text-sm">10위. 거북이 (일부 종)</div>
-                    <div className="text-slate-400 text-xs">500 ms 이상 (위협 시 목과 팔다리를 껍데기 안으로 움츠리는 반사)</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-slate-100 text-sm font-semibold">
-                🏆 반사신경 랭킹 (상위 10개)
-              </h2>
+      <div
+        className={`relative -m-4 flex h-[calc(100dvh-3rem)] min-h-[500px] touch-manipulation select-none flex-col overflow-hidden ${tone}`}
+        onPointerDown={onTapArea}
+      >
+        {!live && (
+          <div className="z-10 px-4 pt-3">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={nickname}
+                onChange={onChangeNickname}
+                aria-label={`닉네임 (한글/영문 ${NICKNAME_MAX}자 이하)`}
+                className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                maxLength={NICKNAME_MAX}
+                placeholder={`닉네임 (한글/영문 ${NICKNAME_MAX}자 이하)`}
+              />
               <button
-                onClick={() => setShowRanking(false)}
-                className="text-[12px] px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 transition"
+                onClick={() => setShowRanking(true)}
+                className="shrink-0 rounded-lg bg-yellow-500 px-3 py-2 text-sm font-semibold text-black transition-colors hover:bg-yellow-600"
               >
-                닫기
+                🏆 랭킹
               </button>
             </div>
-            <ReflexLeaderboardPanel />
-          </>
-        ) : (
-          <>
-            {/* 상단: 닉네임 + 랭킹 버튼 */}
-            <div className="mb-3 flex flex-col gap-1">
-              {/* 상단: 라벨 + 에러문구 같은 줄 */}
-              <div className="flex items-center justify-between">
-                <label className="min-w-0 text-[11px] text-slate-300">
-                  닉네임 (한글/영문 {NICKNAME_MAX}자 이하)
-                </label>
-
-                {nicknameError && (
-                  <span className="text-[11px] text-red-400 whitespace-nowrap ml-2">
-                    {nicknameError}
-                  </span>
-                )}
-              </div>
-
-              {/* 하단: 입력창 + 랭킹보기 같은 줄 */}
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={nickname}
-                  onChange={onChangeNickname}
-                  // min-w-0: 없으면 input 의 기본 min-content 폭 때문에 좁은 화면에서 행이 넘친다
-                  className="min-w-0 flex-1 rounded-md bg-slate-900/70 border border-slate-700 px-3 py-1.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                  maxLength={NICKNAME_MAX}
-                  placeholder="닉네임을 입력하세요"
-                />
-
-                <button
-                  onClick={() => setShowRanking(true)}
-                  className="shrink-0 text-sm px-3 py-2 rounded-md bg-yellow-500 hover:bg-yellow-600 text-black font-semibold transition-colors whitespace-nowrap"
-                >
-                  🏆 랭킹 보기
-                </button>
-              </div>
-            </div>
-
-            {/* 메인 게임 영역 */}
-            <div
-              className={[
-                "relative select-none touch-manipulation",
-                "flex items-center justify-center",
-                "rounded-2xl shadow-lg border border-slate-700",
-                "transition-colors duration-150",
-                "min-h-[78dvh]",
-                areaBg,
-              ].join(" ")}
-              onPointerDown={onTapArea}
-              role="button"
-              aria-label="반사신경 게임 터치 영역"
-            >
-              <div className="text-center px-4">
-                {phase === "idle" && (
-                  <>
-                    <h2 className="text-slate-100 text-xl font-semibold mb-2">
-                      시작하기
-                    </h2>
-                    <p className="text-slate-300 text-sm">
-                      닉네임을 입력하고 테스트를 시작하세요
-                    </p>
-                    <button
-                      onClick={onStartClick}
-                      disabled={startDisabled}
-                      className={[
-                        "mt-5 inline-flex items-center gap-2 rounded-xl px-6 py-3",
-                        "font-semibold ring-1 ring-slate-600 transition",
-                        startDisabled
-                          ? "bg-slate-700/60 text-slate-400 cursor-not-allowed"
-                          : "bg-slate-900/60 hover:bg-slate-900/80 text-slate-100",
-                      ].join(" ")}
-                    >
-                      시작
-                    </button>
-                  </>
-                )}
-
-                {phase === "waiting" && (
-                  <>
-                    {/* areaBg 가 채도 높은 색(waitingBg)이므로 테마와 무관하게 흰 글자 유지 */}
-                    <h2 className="text-white text-2xl font-bold mb-2">
-                      기다려요…
-                    </h2>
-                    <p className="text-white/90 text-sm">
-                      화면이 초록(형광)색으로 바뀌면 즉시 탭!
-                    </p>
-                  </>
-                )}
-
-                {phase === "ready" && (
-                  <>
-                    <h2 className="text-black text-3xl font-extrabold mb-2">
-                      지금!
-                    </h2>
-                    <p className="text-black/80 text-sm">
-                      초록색일 때 탭하세요
-                    </p>
-                  </>
-                )}
-
-                {phase === "toosoon" && (
-                  <>
-                    <h2 className="text-white text-2xl font-bold mb-2">
-                      너무 성급했어요 😅
-                    </h2>
-                    <p className="text-white/90 text-sm">
-                      신호(초록)가 뜬 후에 눌러야 합니다.
-                    </p>
-                    <button
-                      onClick={onRetryClick}
-                      className="mt-5 inline-flex items-center gap-2 rounded-xl bg-slate-900/60 hover:bg-slate-900/80 text-slate-100 font-semibold px-6 py-3 ring-1 ring-slate-600 transition"
-                    >
-                      다시 시도
-                    </button>
-                  </>
-                )}
-
-                {phase === "result" && (
-                  <>
-                    <h2 className="text-white text-4xl font-extrabold mb-2">
-                      {latency} ms
-                    </h2>
-                    <p className="text-white/90 text-sm">반응 속도</p>
-                    <button
-                      onClick={onRetryClick}
-                      className="mt-5 inline-flex items-center gap-2 rounded-xl bg-slate-900/60 hover:bg-slate-900/80 text-slate-100 font-semibold px-6 py-3 ring-1 ring-slate-600 transition"
-                    >
-                      다시 시도
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* 히스토리: 최근 5개 */}
-            <div className="mt-3">
-              <h3 className="text-slate-200 text-sm font-semibold mb-2">
-                최근 기록 (5)
-              </h3>
-              {history.length === 0 ? (
-                <p className="text-[12px] text-slate-400">
-                  아직 기록이 없습니다.
-                </p>
-              ) : (
-                <ul className="grid grid-cols-5 gap-2">
-                  {history.map((v, i) => (
-                    <li
-                      key={`${i}-${v}`}
-                      className="rounded-lg bg-slate-800 text-slate-100 text-sm py-2 text-center border border-slate-700"
-                      title={`${v}ms`}
-                    >
-                      {v}ms
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </>
+            <p className="mt-1 h-4 text-[11px] text-red-500">{nicknameError}</p>
+          </div>
         )}
+
+        {/* 결투할 상대들 */}
+        {!live && (
+          <ol className="z-10 flex justify-center gap-1 px-3" aria-label="결투 상대">
+            {RIVALS.map((r, i) => (
+              <li
+                key={r.name}
+                className={`grid h-9 min-w-0 flex-1 place-items-center rounded-lg text-xl ${
+                  i === level ? "bg-amber-500/30 ring-2 ring-amber-500" : i < save.beaten ? "" : "opacity-35 grayscale"
+                }`}
+                title={r.name}
+              >
+                {r.emoji}
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {/* 가운데 글 */}
+        <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center px-5 text-center" aria-live="polite">
+          {phase === "idle" && (
+            <>
+              <p className="text-sm text-slate-400">이번 상대</p>
+              <h2 className="text-3xl font-black text-strong">{rival.name}</h2>
+              <p className="mt-1 text-sm text-slate-300">“{rival.taunt}”</p>
+              <p className="mt-3 text-xs text-slate-400">화면이 노랗게 번쩍이면 아무 데나 탭! 먼저 쏘면 이깁니다</p>
+            </>
+          )}
+          {phase === "waiting" && <p className="animate-pulse text-xl font-bold tracking-[0.3em] text-white/70">기다려…</p>}
+          {phase === "ready" && <p className="text-7xl font-black text-black">쏴!</p>}
+          {phase === "shot" && <p className="animate-bounce-in text-7xl font-black text-black">탕!</p>}
+          {phase === "toosoon" && (
+            <>
+              <h2 className="text-3xl font-black text-rose-500">너무 빨랐어요!</h2>
+              <p className="mt-2 text-sm text-slate-300">신호 전에 쏘면 반칙입니다. {rival.name}도 놀랐어요.</p>
+            </>
+          )}
+          {ended && round && (
+            <>
+              <p className={`text-lg font-black ${won ? "text-emerald-500" : "text-rose-500"}`}>
+                {won ? (level === RIVALS.length - 1 ? "전설의 총잡이!" : "승리!") : "졌다…"}
+              </p>
+              <h2 className="animate-bounce-in text-6xl font-black tabular-nums text-strong">
+                {round.mine}
+                <span className="ml-1 text-2xl">ms</span>
+              </h2>
+              <p className="mt-1 text-sm text-slate-300">
+                {rival.name} {round.rival} ms · {Math.abs(round.mine - round.rival)} ms 차이
+              </p>
+              <p className="mt-1 text-xs font-bold text-amber-500">
+                {round.record ? "🎖️ 내 최고 기록!" : `내 최고 ${save.best} ms`}
+              </p>
+              {won && <p className="mt-1 text-xs text-slate-400">“{rival.lose}”</p>}
+            </>
+          )}
+        </div>
+
+        {/* 결투장 */}
+        <div className="relative h-52 shrink-0">
+          <div className="absolute -top-16 left-1/2 h-48 w-48 -translate-x-1/2 rounded-full bg-gradient-to-b from-orange-400 to-rose-500 opacity-40" />
+          <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-b from-[#c98544] to-[#8a5226]" />
+          <span className="absolute bottom-10 left-[44%] text-4xl">🌵</span>
+          {phase === "waiting" && (
+            <>
+              {/* 신호와 상관없이 지나간다. 놀라서 먼저 누르게 만드는 방해꾼 */}
+              <span className="animate-tumble absolute bottom-5 left-0 text-3xl">🪹</span>
+              <span className="animate-crow absolute -top-28 left-0 text-2xl">🐦‍⬛</span>
+            </>
+          )}
+          <div className="absolute bottom-6 left-5">
+            <Gunman emoji="😎" side="left" drawn={drawn} hit={ended && !won} won={ended && won} />
+          </div>
+          <div className="absolute bottom-6 right-5">
+            <Gunman emoji={rival.emoji} side="right" drawn={drawn} hit={ended && won} won={ended && !won} />
+          </div>
+        </div>
+
+        {/* 버튼 자리는 높이를 고정해 판마다 결투장이 움직이지 않게 한다 */}
+        <div className="z-10 flex h-[104px] shrink-0 flex-col justify-center gap-2 bg-[#8a5226] px-4">
+          {phase === "idle" && (
+            <button
+              onClick={onStartClick}
+              disabled={!!validateNickname(nickname)}
+              className="w-full rounded-2xl bg-yellow-400 py-3.5 text-lg font-black text-black transition active:scale-95 disabled:opacity-50"
+            >
+              {validateNickname(nickname) ? "닉네임을 먼저 적어 주세요" : "결투 신청"}
+            </button>
+          )}
+          {(ended || phase === "toosoon") && (
+            <button
+              onClick={onNextClick}
+              className="w-full rounded-2xl bg-yellow-400 py-3.5 text-lg font-black text-black transition active:scale-95"
+            >
+              {won && level < RIVALS.length - 1 ? `다음 상대 ${RIVALS[level + 1].emoji} ${RIVALS[level + 1].name}` : "다시 결투"}
+            </button>
+          )}
+          {!live && (
+            <p className="truncate text-center text-xs tabular-nums text-white/90">
+              {history.length ? `최근 ${history.map((v) => `${v}ms`).join(" · ")}` : "최근 기록이 여기에 쌓입니다"}
+            </p>
+          )}
+        </div>
       </div>
     </GameLayout>
   );

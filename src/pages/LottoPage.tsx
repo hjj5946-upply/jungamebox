@@ -3,16 +3,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import planck from "planck-js";
 import GameLayout from "../layouts/GameLayout";
 import { safeDestroy } from "../lib/physics";
+import { vibrate } from "../lib/vibrate";
+import { createSparks, syncNeonTheme } from "../lib/neon";
 
 /*
- * 로또번호생성 — 실제 추첨기 연출.
+ * 로또번호생성 — 복돼지 추첨기.
  *
- * 45개 공이 통 안에서 송풍기에 떠밀려 섞이고, 배출관을 통해 하나씩 트레이에 앉는다.
+ * 45개 공이 유리 배 속에서 섞이고, 돼지가 하나씩 입으로 올려 "퉤" 뱉으면 트레이에 앉는다.
  * 공의 움직임은 planck-js 물리(원형 체임버 + 45개 원)로 돌리고, 캔버스에 직접 그린다.
  *
  * 결과값은 물리로 뽑지 않는다. 어떤 공이 관 앞에 오느냐로 정하면 분포를 보장할 수
- * 없으므로, Fisher-Yates 로 공정하게 미리 뽑아두고 그 공을 관으로 빨아들인다.
- * (실제 추첨기도 공이 기류에 빨려 들어가므로 움직임은 같아 보인다)
+ * 없으므로, Fisher-Yates 로 공정하게 미리 뽑아두고 그 공을 돼지 입으로 올린다.
  */
 
 /* ────────────── 게임 규칙 ────────────── */
@@ -40,9 +41,12 @@ const BLOW_NOISE = 0.5;
 
 /* ────────────── 연출 타이밍 (ms) ────────────── */
 const REFILL_MS = 240; // 공이 통에 채워지는 시간
-const MIX_MS = 550; // 섞는 시간
-const EJECT_EVERY = 200; // 공이 배출되는 간격
-const EJECT_FLY_MS = 320; // 공 하나가 관을 통과해 자리에 앉는 시간
+const MIX_MS = 700; // 섞는 시간
+const EJECT_EVERY = 760; // 공을 뱉는 간격
+const EJECT_FLY_MS = 1250; // 공 하나가 입으로 올라와 자리에 앉는 시간
+const NEXT_GAME_SPEED = 2.4; // 두 번째 게임부터는 빠르게 넘긴다
+/* 비행 구간(0~1): 배에서 입으로 → 볼에 머금기 → 뱉어서 코앞까지 → 크게 보여 주기 → 자리로 */
+const FLY = { mouth: 0.2, spit: 0.36, show: 0.52, leave: 0.72 };
 const GAME_GAP_MS = 180; // 게임 사이 간격
 
 /* 공식 로또 공 색. 표면 토큰(slate)이 아닌 고정 장식색이라 테마와 무관하다.
@@ -96,13 +100,14 @@ type Layout = {
   ppm: number; // m → px
   ballR: number;
   trayR: number;
-  portY: number; // 배출구 y
+  headR: number;
+  headY: number; // 돼지 머리 중심 y
+  mouthY: number;
   trayY: number; // 트레이 중심 y
   slotX: number[]; // 본번호 6 + 보너스 1
   plusX: number;
 };
 
-const TUBE_H = 24;
 const TRAY_H = 50; // 공 지름(최대 36px)이 여유롭게 들어가는 높이
 
 function computeLayout(w: number, h: number): Layout {
@@ -110,10 +115,12 @@ function computeLayout(w: number, h: number): Layout {
   const trayR = Math.min(18, Math.max(8, (w - 16) / 17.85));
   const r = Math.max(
     40,
-    Math.min(w / 2 - 12, (h - TRAY_H - TUBE_H - 24) / 2)
+    Math.min(w / 2 - 26, (h - TRAY_H - 22) / 2.62)
   );
   const cx = w / 2;
-  const cy = r + 12;
+  const headR = r * 0.46;
+  const headY = headR * 1.18 + 2;
+  const cy = headY + r * 0.98;
   const ppm = r / CHAMBER_R;
 
   // 트레이 슬롯: 본번호 6개 + "+" + 보너스 1개
@@ -135,7 +142,9 @@ function computeLayout(w: number, h: number): Layout {
     ppm,
     ballR: BALL_R * ppm,
     trayR,
-    portY: cy + r,
+    headR,
+    headY,
+    mouthY: headY + headR * 0.62,
     trayY: h - TRAY_H / 2 - 4,
     slotX,
     plusX,
@@ -147,7 +156,7 @@ type Phase = "idle" | "drawing" | "done";
 type Stage = "refill" | "mix" | "eject" | "gap";
 
 type ChamberBall = { n: number; body: planck.Body };
-type FlyingBall = { n: number; slot: number; t: number; fx: number; fy: number };
+type FlyingBall = { n: number; slot: number; t: number; fx: number; fy: number; spat: boolean };
 
 type Session = {
   plan: Game[];
@@ -158,6 +167,102 @@ type Session = {
   landed: number[]; // 트레이에 앉은 번호 (순서대로)
   flying: FlyingBall[];
 };
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+/** 돼지 몸통. 배(유리)보다 뒤에 깔린다 */
+function drawPigBody(ctx: CanvasRenderingContext2D, L: Layout) {
+  const { cx, cy, r } = L;
+  ctx.fillStyle = "#f472b6";
+  for (const side of [-1, 1]) {
+    // 다리와 팔
+    ctx.beginPath();
+    ctx.ellipse(cx + side * r * 0.5, cy + r * 0.98, r * 0.2, r * 0.15, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + side * r * 1.0, cy - r * 0.12, r * 0.13, r * 0.26, side * -0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = "#f9a8d4";
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 1.05, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+type PigFace = { mood: "sleep" | "awake" | "happy"; puff: number; open: number };
+
+function drawPigHead(ctx: CanvasRenderingContext2D, L: Layout, face: PigFace) {
+  const { cx, headR: R } = L;
+  const y = L.headY;
+  ctx.save();
+  ctx.translate(cx, y);
+  // 귀
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(side * R * 0.38, -R * 0.78);
+    ctx.quadraticCurveTo(side * R * 1.0, -R * 1.35, side * R * 0.98, -R * 0.38);
+    ctx.closePath();
+    ctx.fillStyle = "#ec4899";
+    ctx.fill();
+  }
+  // 얼굴. 공을 머금으면 볼이 부푼다
+  ctx.fillStyle = "#f9a8d4";
+  ctx.beginPath();
+  ctx.ellipse(0, 0, R * (1.08 + face.puff * 0.2), R * 0.94, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#ec4899";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = "rgba(244, 63, 94, 0.35)";
+    ctx.beginPath();
+    ctx.arc(side * R * (0.74 + face.puff * 0.16), R * 0.22, R * (0.15 + face.puff * 0.1), 0, Math.PI * 2);
+    ctx.fill();
+    // 눈
+    const ex = side * R * 0.42;
+    const ey = -R * 0.26;
+    ctx.strokeStyle = ctx.fillStyle = "#3f1d2e";
+    ctx.lineWidth = Math.max(2, R * 0.07);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    if (face.puff > 0.5) {
+      // 질끈
+      ctx.moveTo(ex - side * R * 0.1, ey - R * 0.08);
+      ctx.lineTo(ex + side * R * 0.08, ey);
+      ctx.lineTo(ex - side * R * 0.1, ey + R * 0.08);
+      ctx.stroke();
+    } else if (face.mood === "awake") {
+      ctx.arc(ex, ey, R * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      const up = face.mood === "happy";
+      ctx.arc(ex, ey + (up ? R * 0.05 : -R * 0.05), R * 0.12, up ? Math.PI * 1.1 : Math.PI * 0.1, up ? Math.PI * 1.9 : Math.PI * 0.9);
+      ctx.stroke();
+    }
+  }
+  // 코
+  ctx.fillStyle = "#ec4899";
+  ctx.beginPath();
+  ctx.ellipse(0, R * 0.12, R * 0.33, R * 0.23, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#831843";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(side * R * 0.12, R * 0.12, R * 0.05, R * 0.09, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // 입
+  const mouth = L.mouthY - y;
+  ctx.beginPath();
+  if (face.open > 0.02) {
+    ctx.ellipse(0, mouth, R * (0.1 + face.open * 0.16), R * (0.04 + face.open * 0.2), 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = "#831843";
+    ctx.lineWidth = Math.max(2, R * 0.06);
+    ctx.arc(0, mouth - R * 0.1, R * 0.16, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 
 export default function LottoPage() {
   const [gameCount, setGameCount] = useState(1);
@@ -179,6 +284,9 @@ export default function LottoPage() {
    * 정의되므로 ref 로 우회한다 (첫 measure 때는 no-op 이고, 직후의
    * 초기 렌더 effect 가 그려준다). */
   const renderRef = useRef<() => void>(() => {});
+  const sparksRef = useRef<ReturnType<typeof createSparks> | null>(null);
+  sparksRef.current ??= createSparks();
+  const [copied, setCopied] = useState(false);
 
   // 캔버스 크롬 색은 테마 변수에서 읽는다 (다크/라이트 모두 대응)
   const themeRef = useRef({
@@ -266,6 +374,14 @@ export default function LottoPage() {
     }
   }, [clearBalls]);
 
+  /** 쉬는 동안에는 공이 배 아래에 가라앉아 있다. refill 이면 45개를 다시 채운다 */
+  const settle = useCallback((refill: boolean) => {
+    const world = worldRef.current;
+    if (!world) return;
+    if (refill) fillBalls();
+    for (let i = 0; i < 160; i++) world.step(STEP);
+  }, [fillBalls]);
+
   useEffect(() => {
     const world = planck.World({ gravity: planck.Vec2(0, GRAVITY) });
     worldRef.current = world;
@@ -303,6 +419,7 @@ export default function LottoPage() {
       renderRef.current();
     };
 
+    settle(true);
     measure();
     const ro = el ? new ResizeObserver(measure) : null;
     if (el && ro) ro.observe(el);
@@ -320,7 +437,7 @@ export default function LottoPage() {
       sessionRef.current = null;
       phaseRef.current = "idle";
     };
-  }, []);
+  }, [settle]);
 
   /* ────────────── 그리기 ────────────── */
   const drawBall = useCallback(
@@ -373,15 +490,7 @@ export default function LottoPage() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, L.w, L.h);
 
-    // 배출관 (체임버 뒤에 깔린다)
-    ctx.fillStyle = T.s800;
-    ctx.strokeStyle = T.s600;
-    ctx.lineWidth = 2;
-    const tubeW = L.trayR * 2.1;
-    ctx.beginPath();
-    ctx.roundRect(L.cx - tubeW / 2, L.portY - 6, tubeW, TUBE_H + 12, 6);
-    ctx.fill();
-    ctx.stroke();
+    drawPigBody(ctx, L);
 
     // 체임버
     const cg = ctx.createRadialGradient(
@@ -426,9 +535,30 @@ export default function LottoPage() {
 
     ctx.beginPath();
     ctx.arc(L.cx, L.cy, L.r, 0, Math.PI * 2);
-    ctx.strokeStyle = T.s600;
+    ctx.strokeStyle = "#ec4899";
     ctx.lineWidth = 3;
     ctx.stroke();
+    // 유리 배의 윤기
+    ctx.beginPath();
+    ctx.arc(L.cx, L.cy, L.r * 0.88, Math.PI * 1.08, Math.PI * 1.32);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
+    ctx.lineWidth = L.r * 0.06;
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    // 머금은 공과 뱉는 순간에 따라 표정이 바뀐다
+    let puff = 0;
+    let open = 0;
+    s?.flying.forEach((f) => {
+      const t = f.t / EJECT_FLY_MS;
+      if (t < FLY.spit) puff = Math.max(puff, clamp01((t - FLY.mouth * 0.7) / 0.1));
+      else open = Math.max(open, 1 - clamp01((t - FLY.spit) / 0.16));
+    });
+    drawPigHead(ctx, L, {
+      mood: s ? "awake" : phaseRef.current === "done" ? "happy" : "sleep",
+      puff,
+      open,
+    });
 
     // 트레이
     ctx.fillStyle = T.s800;
@@ -461,24 +591,35 @@ export default function LottoPage() {
       // 관을 통과하는 중인 공
       s.flying.forEach((f) => {
         const t = Math.min(1, f.t / EJECT_FLY_MS);
-        const tx = L.slotX[f.slot];
-        const ty = L.trayY;
-        let x: number;
-        let y: number;
-        if (t < 0.4) {
-          // 기류에 빨려 배출구로
-          const k = t / 0.4;
-          x = f.fx + (L.cx - f.fx) * k;
-          y = f.fy + (L.portY - f.fy) * k;
-        } else {
-          // 관을 지나 자리로 — 감속하며 안착
-          const k = (t - 0.4) / 0.6;
-          const e = 1 - Math.pow(1 - k, 2);
-          x = L.cx + (tx - L.cx) * e;
-          y = L.portY + (ty - L.portY) * e;
+        if (t < FLY.mouth) {
+          // 배 속에서 입으로
+          const k = t / FLY.mouth;
+          const e = k * k;
+          drawBall(ctx, f.n, f.fx + (L.cx - f.fx) * e, f.fy + (L.mouthY - f.fy) * e, L.ballR);
+          return;
         }
-        drawBall(ctx, f.n, x, y, L.ballR + (L.trayR - L.ballR) * t);
+        if (t < FLY.spit) return; // 볼에 머금고 있다
+        const bigR = L.r * (f.slot === PICK ? 0.62 : 0.5);
+        const showY = L.cy - L.r * 0.05;
+        if (t < FLY.leave) {
+          // 코앞까지 튀어나와 번호를 크게 보여 준다
+          const k = clamp01((t - FLY.spit) / (FLY.show - FLY.spit));
+          const e = 1 - Math.pow(1 - k, 3);
+          drawBall(ctx, f.n, L.cx, L.mouthY + (showY - L.mouthY) * e, L.ballR + (bigR - L.ballR) * e);
+          return;
+        }
+        const k = (t - FLY.leave) / (1 - FLY.leave);
+        const e = k * k * (3 - 2 * k);
+        drawBall(
+          ctx,
+          f.n,
+          L.cx + (L.slotX[f.slot] - L.cx) * e,
+          showY + (L.trayY - showY) * e,
+          bigR + (L.trayR - bigR) * e
+        );
       });
+      syncNeonTheme();
+      sparksRef.current?.draw(ctx);
     }
   }, [drawBall]);
 
@@ -495,7 +636,7 @@ export default function LottoPage() {
   const finishAll = useCallback(() => {
     const s = sessionRef.current;
     if (s) setGames(s.plan);
-    clearBalls();
+    settle(false);
     sessionRef.current = null;
     phaseRef.current = "done";
     setPhase("done");
@@ -505,7 +646,7 @@ export default function LottoPage() {
       rafRef.current = null;
     }
     render();
-  }, [clearBalls, render]);
+  }, [settle, render]);
 
   const startDraw = useCallback(() => {
     const world = worldRef.current;
@@ -522,6 +663,7 @@ export default function LottoPage() {
       flying: [],
     };
     setGames([]);
+    setCopied(false);
     setActiveLabel(GAME_LABELS[0]);
     phaseRef.current = "drawing";
     setPhase("drawing");
@@ -588,9 +730,18 @@ export default function LottoPage() {
         guard++;
       }
 
-      const ms = dt * 1000;
+      const ms = dt * 1000 * (s.gameIndex > 0 ? NEXT_GAME_SPEED : 1);
       s.stageT += ms;
-      s.flying.forEach((f) => (f.t += ms));
+      s.flying.forEach((f) => {
+        f.t += ms;
+        if (f.spat || f.t < EJECT_FLY_MS * FLY.spit) return;
+        f.spat = true;
+        const L = layoutRef.current;
+        const bonus = f.slot === PICK;
+        vibrate(bonus ? [20, 30, 70] : 22);
+        sparksRef.current?.burst(L.cx, L.mouthY, BALL_HEX[colorIndex(f.n)], bonus ? 46 : 18, bonus ? 460 : 300, 7, bonus ? 0.9 : 0.5);
+      });
+      sparksRef.current?.update(dt, 500);
 
       // 자리에 앉은 공은 트레이로 넘긴다
       const arrived = s.flying.filter((f) => f.t >= EJECT_FLY_MS);
@@ -627,6 +778,7 @@ export default function LottoPage() {
               t: 0,
               fx: toCanvasX(p.x),
               fy: toCanvasY(p.y),
+              spat: false,
             });
             safeDestroy(w, b.body);
             ballsRef.current.splice(idx, 1);
@@ -647,7 +799,7 @@ export default function LottoPage() {
         if (s.stageT >= GAME_GAP_MS) {
           const next = s.gameIndex + 1;
           if (next >= s.plan.length) {
-            clearBalls();
+            settle(false);
             sessionRef.current = null;
             phaseRef.current = "done";
             setPhase("done");
@@ -672,21 +824,31 @@ export default function LottoPage() {
     };
 
     rafRef.current = requestAnimationFrame(frame);
-  }, [clearBalls, fillBalls, render]);
+  }, [fillBalls, settle, render]);
 
   const reset = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    clearBalls();
+    settle(true);
     sessionRef.current = null;
     phaseRef.current = "idle";
     setPhase("idle");
     setGames([]);
     setActiveLabel(null);
     render();
-  }, [clearBalls, render]);
+  }, [settle, render]);
+
+  const copyNumbers = async () => {
+    const text = games.map((g, i) => `${GAME_LABELS[i]} ${g.main.join(", ")} + ${g.bonus}`).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch (err) {
+      console.error("[Lotto] 번호를 복사하지 못했습니다.", err);
+    }
+  };
 
   const changeCount = (c: number) => {
     if (phase === "drawing") return;
@@ -730,8 +892,8 @@ export default function LottoPage() {
         <div ref={stageRef} className="relative flex-1 min-h-0">
           <canvas ref={canvasRef} className="block" />
           {phase === "idle" && (
-            <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-slate-400 text-sm pointer-events-none">
-              아래 버튼을 눌러 추첨을 시작하세요
+            <div className="pointer-events-none absolute right-1 top-1 text-sm font-bold text-slate-400">
+              💤 쿨쿨…
             </div>
           )}
           {phase === "drawing" && (
@@ -777,12 +939,20 @@ export default function LottoPage() {
               ? "추첨 중…"
               : phase === "done"
               ? "다시 뽑기"
-              : `번호 뽑기 (${gameCount}게임)`}
+              : `돼지 깨우기 (${gameCount}게임)`}
           </button>
           {phase === "done" && (
             <button
+              onClick={copyNumbers}
+              className="shrink-0 rounded-lg border border-slate-600 bg-slate-800 px-4 py-3.5 font-bold text-strong transition-colors hover:bg-slate-700"
+            >
+              {copied ? "복사됨" : "복사"}
+            </button>
+          )}
+          {phase === "done" && (
+            <button
               onClick={reset}
-              className="px-5 py-3.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-strong font-bold border border-slate-600 transition-colors"
+              className="shrink-0 px-4 py-3.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-strong font-bold border border-slate-600 transition-colors"
             >
               초기화
             </button>

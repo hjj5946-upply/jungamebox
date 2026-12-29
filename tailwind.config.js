@@ -28,6 +28,10 @@ export default {
         strong: "rgb(var(--text-strong) / <alpha-value>)",
         // 반투명 오버레이용. 다크=흰색, 라이트=검정 → border-veil/10 처럼 사용.
         veil: "rgb(var(--veil) / <alpha-value>)",
+        // 스도쿠 종이와 연필
+        paper: "rgb(var(--paper) / <alpha-value>)",
+        "paper-line": "rgb(var(--paper-line) / <alpha-value>)",
+        pencil: "rgb(var(--pencil) / <alpha-value>)",
       },
       fontFamily: {
         // 기본 sans 스택을 Pretendard 로 교체.

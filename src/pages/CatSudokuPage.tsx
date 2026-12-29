@@ -78,6 +78,10 @@ const WRONG_FLASH_MS = 700;
 /** 기회를 다 쓴 뒤 새 판으로 넘어가기까지 두는 시간(ms). 무슨 일이 났는지 보여 줄 틈. */
 const FAIL_DELAY_MS = 1300;
 
+/** 고양이들이 차례로 뛰고 나서 결과 창이 뜨기까지 */
+const CLEAR_DELAY_MS = 1700;
+const HOP_STEP_MS = 90;
+
 /** 마지막 탭 기록 (두 번 탭 판정용) */
 type TapMemo = { idx: number; at: number };
 
@@ -742,6 +746,27 @@ async function generatePuzzle(
   return null;
 }
 
+/* 판 크기별 가장 빠른 기록(초). 힌트를 쓴 판은 넣지 않는다 */
+const BEST_KEY = "jgb-catsudoku-best";
+type Bests = Partial<Record<BoardSize, number>>;
+
+function readBests(): Bests {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(BEST_KEY) ?? "{}");
+    return saved && typeof saved === "object" ? (saved as Bests) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveBests(bests: Bests) {
+  try {
+    localStorage.setItem(BEST_KEY, JSON.stringify(bests));
+  } catch {
+    // 저장하지 못하면 이번 방문에만 반영된다
+  }
+}
+
 function formatTime(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
@@ -777,9 +802,12 @@ const X_SHADOW = "[filter:drop-shadow(0_0_1.5px_rgba(0,0,0,0.85))]";
 function CatMark({
   row,
   className = "",
+  delay = 0,
 }: {
   row: number;
   className?: string;
+  /** 애니메이션을 늦출 시간(ms) */
+  delay?: number;
 }) {
   return (
     <img
@@ -787,6 +815,7 @@ function CatMark({
       alt=""
       draggable={false}
       className={`pointer-events-none h-[86%] w-[86%] select-none object-contain ${CAT_SHADOW} ${className}`}
+      style={delay > 0 ? { animationDelay: `${delay}ms` } : undefined}
     />
   );
 }
@@ -872,6 +901,12 @@ export default function CatSudokuPage() {
   const [hints, setHints] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [confetti, setConfetti] = useState(false);
+  // 방금 찾은 고양이. "냥!" 을 띄운다
+  const [found, setFound] = useState<{ idx: number; seq: number } | null>(null);
+  const [cleared, setCleared] = useState(false); // 결과 창을 띄웠는지
+  const [bests, setBests] = useState(readBests);
+  const [isRecord, setIsRecord] = useState(false);
+  const elapsedMsRef = useRef(0);
 
   // 두 번 탭 판정용. DOUBLE_TAP_MS 안에 같은 칸을 또 누르면 고양이 시도.
   const lastTapRef = useRef<TapMemo | null>(null);
@@ -902,6 +937,10 @@ export default function CatSudokuPage() {
     setHints(0);
     setElapsed(0);
     setConfetti(false);
+    setFound(null);
+    setCleared(false);
+    setIsRecord(false);
+    elapsedMsRef.current = 0;
     lastTapRef.current = null;
 
     (async () => {
@@ -924,16 +963,44 @@ export default function CatSudokuPage() {
 
   const won = puzzle !== null && catCount === puzzle.size;
 
-  // 타이머 (클리어하면 멈춘다)
+  // 타이머. 화면이 보일 때만 흐르고 클리어하면 멈춘다
   useEffect(() => {
     if (!puzzle || won) return;
-    const id = window.setInterval(() => setElapsed((e) => e + 1), 1000);
-    return () => window.clearInterval(id);
+    let last = performance.now();
+    const tick = () => {
+      const now = performance.now();
+      if (!document.hidden) elapsedMsRef.current += Math.min(now - last, 1500);
+      last = now;
+      setElapsed(Math.floor(elapsedMsRef.current / 1000));
+    };
+    const id = window.setInterval(tick, 250);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [puzzle, won]);
 
+  // 다 찾으면 기록을 남기고, 고양이들이 차례로 뛴 다음 결과 창을 띄운다
   useEffect(() => {
-    if (won) setConfetti(true);
-  }, [won]);
+    if (!won || size === null) return;
+    const sec = Math.floor(elapsedMsRef.current / 1000);
+    setElapsed(sec);
+    const saved = readBests();
+    const best = saved[size];
+    if (hints === 0 && (best === undefined || sec < best)) {
+      const next = { ...saved, [size]: sec };
+      saveBests(next);
+      setBests(next);
+      setIsRecord(best !== undefined);
+    }
+    const id = window.setTimeout(() => {
+      setCleared(true);
+      setConfetti(true);
+      vibrate([30, 40, 30, 40, 90]);
+    }, CLEAR_DELAY_MS);
+    return () => window.clearTimeout(id);
+  }, [won, size, hints]);
 
   // 렌더될 때마다 사본을 맞춰 둔다. 드래그 중 연속 갱신은 paintX 가 직접 한다.
   useEffect(() => {
@@ -976,7 +1043,11 @@ export default function CatSudokuPage() {
     setMarks(new Array<Mark>(total).fill(0));
     setMistakes(0);
     setElapsed(0);
+    elapsedMsRef.current = 0;
     setConfetti(false);
+    setFound(null);
+    setCleared(false);
+    setIsRecord(false);
     lastTapRef.current = null;
   };
 
@@ -986,7 +1057,8 @@ export default function CatSudokuPage() {
     const isCorrect = puzzle.solution[Math.floor(idx / n)] === idx % n;
 
     if (isCorrect) {
-      vibrate(35); // 고양이로 바뀌는 순간 짧게
+      vibrate([20, 40, 45]); // 고양이가 튀어나오는 순간
+      setFound({ idx, seq: ++wrongSeqRef.current });
       setMarks((prev) => {
         const next = [...prev];
         next[idx] = 2;
@@ -1001,6 +1073,7 @@ export default function CatSudokuPage() {
       next[idx] = 0;
       return next;
     });
+    vibrate([60, 40, 60]);
     wrongSeqRef.current += 1;
     setWrong({ idx, seq: wrongSeqRef.current });
 
@@ -1107,7 +1180,8 @@ export default function CatSudokuPage() {
       .filter((i) => marks[i] !== 2);
     if (!remaining.length) return;
     const pick = remaining[Math.floor(Math.random() * remaining.length)];
-    vibrate(35);
+    vibrate([20, 40, 45]);
+    setFound({ idx: pick, seq: ++wrongSeqRef.current });
     setMarks((prev) => {
       const next = [...prev];
       next[pick] = 2;
@@ -1140,6 +1214,9 @@ export default function CatSudokuPage() {
                   <span className="block text-base">{SIZE_LABELS[n]}</span>
                   <span className="mt-0.5 block text-xs text-slate-400">
                     {n}×{n}
+                  </span>
+                  <span className="mt-1 block text-xs font-bold tabular-nums text-amber-500">
+                    {bests[n] === undefined ? "기록 없음" : `최고 ${formatTime(bests[n])}`}
                   </span>
                 </button>
               ))}
@@ -1276,7 +1353,9 @@ export default function CatSudokuPage() {
           </div>
 
           {/* 클리어 문구는 중앙 팝업이 대신한다 */}
-          {won ? null : failed ? (
+          {won ? (
+            <p className="mt-2 text-[13px] font-bold text-emerald-500">모두 찾았어요!</p>
+          ) : failed ? (
             <p className="mt-2 text-[13px] text-rose-400">
               기회를 모두 썼어요. 새 문제로 바꿉니다…
             </p>
@@ -1300,7 +1379,7 @@ export default function CatSudokuPage() {
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerEnd}
             onPointerCancel={handlePointerEnd}
-            className={`grid aspect-square w-full touch-none gap-[2px] ${GRID_COLS[n]} ${GRID_ROWS[n]}`}
+            className={`${wrong ? "animate-cat-no" : ""} grid aspect-square w-full touch-none gap-[2px] ${GRID_COLS[n]} ${GRID_ROWS[n]}`}
           >
             {puzzle.region.map((g, idx) => {
               const r = Math.floor(idx / n);
@@ -1310,6 +1389,7 @@ export default function CatSudokuPage() {
               const cellClasses = [
                 puzzle.colors[g] ?? "bg-zinc-300",
                 isWrong ? "ring-2 ring-inset ring-red-700" : "",
+                mark === 2 ? "relative z-10" : "", // 튀어나온 고양이가 옆 칸에 가려지지 않게
               ].join(" ");
 
               return (
@@ -1319,7 +1399,7 @@ export default function CatSudokuPage() {
                   onClick={() => handleCell(idx)}
                   data-cell={idx}
                   aria-label={`${r + 1}행 ${c + 1}열`}
-                  className={`flex h-full w-full min-h-0 min-w-0 touch-none select-none items-center justify-center overflow-hidden rounded-[2px] p-0 transition active:brightness-90 ${cellClasses}`}
+                  className={`flex h-full w-full min-h-0 min-w-0 touch-none select-none items-center justify-center rounded-md p-0 transition active:brightness-90 ${cellClasses}`}
                 >
                   {isWrong ? (
                     <CatMark
@@ -1327,7 +1407,23 @@ export default function CatSudokuPage() {
                       className="animate-pulse [filter:drop-shadow(0_0_2px_rgb(185,28,28))]"
                     />
                   ) : mark === 2 ? (
-                    <CatMark row={r} />
+                    <>
+                      <CatMark
+                        // key: 클리어하면 뛰는 동작으로 새로 시작한다
+                        key={won ? "hop" : "pop"}
+                        row={r}
+                        className={won ? "animate-cat-hop" : failed ? "animate-cat-hide" : found?.idx === idx ? "animate-cat-pop" : ""}
+                        delay={won ? 450 + r * HOP_STEP_MS : 0}
+                      />
+                      {found?.idx === idx && (
+                        <span
+                          key={found.seq}
+                          className="animate-meow pointer-events-none absolute -top-5 left-1/2 whitespace-nowrap rounded-full bg-zinc-900 px-2 py-0.5 text-xs font-extrabold text-white"
+                        >
+                          냥!
+                        </span>
+                      )}
+                    </>
                   ) : mark === 1 ? (
                     <X
                       strokeWidth={3}
@@ -1380,14 +1476,14 @@ export default function CatSudokuPage() {
 
       {/* 클리어 팝업 — 걸린 시간과 다음 판 버튼을 화면 한가운데 띄운다.
           판이 뒤에 그대로 보이도록 배경은 어둡게만 깐다(스크림은 두 테마 모두 검정). */}
-      {won ? (
+      {cleared ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6">
           <div className="w-full max-w-xs rounded-2xl border border-veil/10 bg-slate-800 p-6 text-center shadow-2xl">
-            <Cat
-              size={44}
-              strokeWidth={2}
-              className="mx-auto text-emerald-400"
-            />
+            <div className="flex justify-center">
+              {[0, 1, 2].map((i) => (
+                <CatMark key={i} row={i} className="animate-cat-hop !h-16 !w-16" delay={150 + i * 120} />
+              ))}
+            </div>
             <h2 className="mt-2 text-2xl font-bold text-strong">클리어!</h2>
             <p className="mt-1 text-sm text-slate-300">
               고양이 {n}마리를 모두 찾았어요
@@ -1400,8 +1496,13 @@ export default function CatSudokuPage() {
               </div>
               <div className="mt-1 text-xs text-slate-400">
                 {SIZE_LABELS[n]} · {n}×{n}
-                {hints > 0 ? ` · 힌트 ${hints}회` : ""}
+                {hints > 0 ? ` · 힌트 ${hints}회(기록 제외)` : ""}
               </div>
+              {isRecord ? (
+                <div className="mt-1 text-sm font-bold text-amber-500">가장 빠른 기록!</div>
+              ) : bests[n] !== undefined ? (
+                <div className="mt-1 text-xs font-semibold text-slate-400">최고 {formatTime(bests[n])}</div>
+              ) : null}
             </div>
 
             <button

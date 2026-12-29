@@ -25,6 +25,7 @@ src/
     PixelDrift.tsx             배경 픽셀 장식
     Logo.tsx, LogoMark.tsx     mainlogo.svg에서 만든 인라인 SVG
     LeaderboardPanel.tsx       랭킹 패널 공용. Reflex/Speed 패널이 사용
+    BurstCanvas.tsx            화면 위에 불꽃을 터뜨리는 투명 캔버스. 주사위, 빙고, 1 to 48이 사용
     Notice.tsx                 안내 화면(없는 주소, 오류)
     ErrorBoundary.tsx          화면 오류 처리
     pinball/engine.ts          핀볼 물리와 규칙(화면과 분리)
@@ -70,6 +71,12 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 | localStorage | `jgb-memory-best-4` / `-6` / `-8` | 기억력 테스트 최고 기록 |
 | localStorage | `jgb-stroop-best` | 스투룹테스트 최고 점수 |
 | localStorage | `jgb-math-best` | 암산의 달인 최고 기록(기와 장수) |
+| localStorage | `jgb-sudoku-game` | 스도쿠에서 풀던 판 |
+| localStorage | `jgb-sudoku-best` | 스도쿠 난이도별 최고 기록(초) |
+| localStorage | `jgb-catsudoku-best` | 색상 스도쿠 크기별 최고 기록(초) |
+| localStorage | `jgb-reflex-duel` | 반사신경 내 최고 기록(ms)과 이긴 상대 수 |
+| localStorage | `jgb-speed-best` | 1 to 48 내 최고 기록과 번호별 시각(ms) |
+| localStorage | `jgb-reading-best` | 나도아나운서 난이도별 최고 시청률 |
 
 ## 테마
 
@@ -86,7 +93,7 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 
 | 방식 | 사용처 |
 |---|---|
-| GSAP | 무기강화(`components/forge/`), 빙고, `PixelDrift` |
+| GSAP | 사다리(`components/ladder/`), `PixelDrift` |
 | planck-js | 주사위, 로또, 핀볼, 제비뽑기 |
 | Canvas | 로또, 핀볼, 사다리, 제비뽑기, `Confetti` |
 | 자체 물리 + rAF | 돌려돌림판 |

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import planck from "planck-js";
 import GameLayout from "../layouts/GameLayout";
 import { safeDestroy } from "../lib/physics";
+import { vibrate } from "../lib/vibrate";
+import BurstCanvas, { type BurstHandle } from "../components/BurstCanvas";
 
 /*
  * 주사위 굴리기 — 테이블을 위에서 내려다보는 탑다운 시점.
@@ -48,6 +50,37 @@ const STOP_SPEED = 0.25; // 이 아래면 멈춘 것으로 본다 (m/s)
 const STOP_OMEGA = 0.4; // rad/s
 const STOP_FRAMES = 8; // 위 조건이 연속으로 유지돼야 하는 프레임 수
 const MAX_ROLL_MS = 3000; // 어떤 이유로든 안 멈출 때의 안전장치
+
+const FLICK_MIN_PX = 24; // 이보다 짧게 움직였으면 그냥 탭으로 본다
+const TEETER_CHANCE = 0.45; // 주사위 하나가 모서리에 서서 버틸 확률
+const TEETER_MS = 1000;
+const POP_MS = 170; // 눈을 하나씩 더해 보여 주는 간격
+
+// 사탕 색. 테마와 무관한 장식색이고 눈은 모두 흰색이다
+const CANDY_HEX = ["#e11d48", "#7c3aed", "#0284c7", "#059669", "#ea580c"];
+const CANDY_BG = [
+  "bg-gradient-to-br from-rose-400 via-rose-500 to-rose-600",
+  "bg-gradient-to-br from-violet-400 via-violet-500 to-violet-600",
+  "bg-gradient-to-br from-sky-400 via-sky-500 to-sky-600",
+  "bg-gradient-to-br from-emerald-400 via-emerald-500 to-emerald-600",
+  "bg-gradient-to-br from-orange-400 via-orange-500 to-orange-600",
+];
+
+/** 눈의 조합 이름. 특별할 것이 없으면 null */
+function handName(values: number[]): string | null {
+  const n = values.length;
+  if (n < 2) return values[0] === 6 ? "육!" : null;
+  const counts = [1, 2, 3, 4, 5, 6]
+    .map((v) => values.filter((x) => x === v).length)
+    .filter(Boolean)
+    .sort((a, b) => b - a);
+  if (counts[0] === 5) return "야찌!!";
+  if (counts[0] === 4) return "포카드!";
+  if (counts[0] === 3) return counts[1] === 2 ? "풀하우스!" : "트리플!";
+  if (n >= 4 && counts.length === n && Math.max(...values) - Math.min(...values) === n - 1) return "스트레이트!";
+  if (counts[0] === 2) return counts[1] === 2 ? "투페어!" : "더블!";
+  return null;
+}
 
 /* ────────────── 쿼터니언 유틸 ──────────────
  * 오일러각으로 누적하면 짐벌락과 축 순서 문제로 회전이 뒤틀린다.
@@ -220,6 +253,7 @@ type DieRuntime = {
   finishTo: number;
   finishT: number; // 0 → 1
   finishMs: number;
+  teeter: boolean; // 모서리에 서서 버티다가 넘어간다
 };
 
 function makeRuntime(): DieRuntime {
@@ -236,6 +270,7 @@ function makeRuntime(): DieRuntime {
     finishTo: 0,
     finishT: 1,
     finishMs: 1,
+    teeter: false,
   };
 }
 
@@ -271,6 +306,16 @@ function pickTipAxis(
     : [0, Math.sign(ay) || 1, 0];
 }
 
+/* 모서리에 선 채 부들부들 떨다가 한쪽으로 넘어가는 각도.
+ * 어느 쪽으로 넘어가도 처음 자세를 24가지에서 균등하게 뽑았으므로 눈의 확률은 같다. */
+function teeterAngle(from: number, to: number, t: number) {
+  const edge = Math.PI / 4;
+  if (t < 0.2) return from + (edge - from) * (1 - Math.pow(1 - t / 0.2, 2));
+  if (t < 0.8) return edge + Math.sin((t - 0.2) * 52) * 0.07 * (1 - (t - 0.2));
+  const k = (t - 0.8) / 0.2;
+  return edge + (to - edge) * k * k;
+}
+
 // 모서리를 넘는 동안 중심이 오르내리는 실제 높이 (평평할 때 0)
 function tipRise(tipAngle: number) {
   return Math.SQRT2 * Math.sin(Math.PI / 4 + tipAngle) - 1; // 0 ~ 0.414
@@ -286,6 +331,13 @@ export default function DicePage() {
   const boundsRef = useRef({ hw: 2.5, hh: 3 }); // half-extent (m)
   const trayRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const burstRef = useRef<BurstHandle>(null);
+  const buzzAtRef = useRef(0);
+  const flickRef = useRef<{ x: number; y: number; at: number } | null>(null);
+  const [history, setHistory] = useState<number[][]>([]);
+  const [shown, setShown] = useState(0); // 결과에서 지금까지 더해 보여 준 주사위 수
+  // 결과가 나온 순간 주사위가 있던 자리(트레이 가운데 기준 px)
+  const [spots, setSpots] = useState<{ x: number; y: number }[]>([]);
 
   const runtimeRef = useRef<DieRuntime[]>([makeRuntime()]);
   const valuesRef = useRef<number[]>([1]);
@@ -404,6 +456,26 @@ export default function DicePage() {
       }
     };
 
+    /* 부딪힐 때마다 가루가 튀고 손에 전해진다 */
+    world.on("post-solve", (contact, impulse) => {
+      const power = Math.max(...impulse.normalImpulses);
+      const now = performance.now();
+      if (!tray || power < 2.5 || now - buzzAtRef.current < 55) return;
+      buzzAtRef.current = now;
+      vibrate(Math.min(28, 6 + Math.round(power)));
+      const point = contact.getWorldManifold(null)?.points[0];
+      if (!point) return;
+      const box = tray.getBoundingClientRect();
+      burstRef.current?.burst(
+        box.left + box.width / 2 + point.x * PPM,
+        box.top + box.height / 2 + point.y * PPM,
+        CANDY_HEX[Math.floor(Math.random() * CANDY_HEX.length)],
+        Math.min(14, 4 + Math.round(power / 2)),
+        120 + power * 12,
+        0.4
+      );
+    });
+
     measure();
     const ro = tray ? new ResizeObserver(measure) : null;
     if (tray && ro) ro.observe(tray);
@@ -426,7 +498,8 @@ export default function DicePage() {
   }, [layoutIdle, paint]);
 
   /* 주사위 굴리기 */
-  const rollDice = useCallback(() => {
+  // dir 은 던지는 방향(단위 벡터), power 는 0~1. 흔들거나 그냥 누르면 위쪽으로 던진다
+  const rollDice = useCallback((dir = { x: 0, y: -1 }, power = Math.random()) => {
     const world = worldRef.current;
     if (!world || phaseRef.current === "rolling") return;
 
@@ -444,17 +517,23 @@ export default function DicePage() {
      * 그 분포도 1~6 균등이 보장된다. */
 
     // 트레이 아래쪽(사용자 쪽)에서 위로 던져 넣는다
-    const spacing = Math.min(1.2, Math.max(0.05, (2 * hw - 1.2) / Math.max(1, n - 1)));
-    const spawnY = hh - 0.55;
+    // 던지는 방향의 반대쪽 끝에서 나란히 출발한다
+    const side = { x: -dir.y, y: dir.x };
+    const across = Math.abs(side.x) * hw + Math.abs(side.y) * hh;
+    const spacing = Math.min(1.2, Math.max(0.05, (2 * across - 1.2) / Math.max(1, n - 1)));
+    const inside = (v: number, lim: number) => Math.max(-lim + 0.1, Math.min(lim - 0.1, v));
 
     runtimeRef.current.forEach((rt, i) => {
-      const x = (i - (n - 1) / 2) * spacing;
-      const speed = THROW_MIN + Math.random() * (THROW_MAX - THROW_MIN);
+      const offset = (i - (n - 1) / 2) * spacing;
+      const x = inside(-dir.x * (hw - 0.55) + side.x * offset, hw);
+      const spawnY = inside(-dir.y * (hh - 0.55) + side.y * offset, hh);
+      const speed = THROW_MIN + (0.7 * power + 0.3 * Math.random()) * (THROW_MAX - THROW_MIN);
+      const drift = (Math.random() - 0.5) * 5;
       const body = world.createDynamicBody({
         position: planck.Vec2(x, spawnY),
         angle: Math.random() * Math.PI * 2,
         angularVelocity: (Math.random() - 0.5) * 2 * SPIN_MAX,
-        linearVelocity: planck.Vec2((Math.random() - 0.5) * 5, -speed),
+        linearVelocity: planck.Vec2(dir.x * speed + side.x * drift, dir.y * speed + side.y * drift),
         linearDamping: LINEAR_DAMPING, // 테이블 마찰
         angularDamping: ANGULAR_DAMPING,
         bullet: true, // 빠를 때 벽을 통과하지 않도록 CCD
@@ -478,6 +557,8 @@ export default function DicePage() {
 
     phaseRef.current = "rolling";
     setPhase("rolling");
+    setShown(0);
+    vibrate(15);
 
     let last = performance.now();
     const startedAt = last;
@@ -498,7 +579,16 @@ export default function DicePage() {
         // 남은 각도에 비례한 시간 — 조금 남았으면 짧게 끝낸다
         const remain = Math.abs(rt.finishTo - rt.finishFrom) / (Math.PI / 2);
         rt.finishMs = 70 + remain * 190;
+        rt.teeter = false;
       });
+      // 이미 기울어 있던 주사위 하나가 모서리에서 버틴다
+      const tilted = runtimeRef.current.filter((rt) => rt.finishFrom > 0.2 && rt.finishFrom < 1.37);
+      if (tilted.length && Math.random() < TEETER_CHANCE) {
+        const rt = tilted[Math.floor(Math.random() * tilted.length)];
+        rt.teeter = true;
+        rt.finishTo = Math.random() < 0.5 ? 0 : Math.PI / 2;
+        rt.finishMs = TEETER_MS;
+      }
     };
 
     const frame = (now: number) => {
@@ -531,7 +621,9 @@ export default function DicePage() {
         if (finishing) {
           rt.finishT = Math.min(1, rt.finishT + (dt * 1000) / rt.finishMs);
           const e = 1 - Math.pow(1 - rt.finishT, 3); // easeOutCubic
-          rt.tipAngle = rt.finishFrom + (rt.finishTo - rt.finishFrom) * e;
+          rt.tipAngle = rt.teeter
+            ? teeterAngle(rt.finishFrom, rt.finishTo, rt.finishT)
+            : rt.finishFrom + (rt.finishTo - rt.finishFrom) * e;
           rt.lift = (DIE_PX / 2) * tipRise(rt.tipAngle);
           rt.quat = composeQuat(rt, yaw);
           paint(i, pos.x, pos.y);
@@ -600,6 +692,14 @@ export default function DicePage() {
           });
           valuesRef.current = result;
           setValues(result);
+          setHistory((prev) => [result, ...prev].slice(0, 5));
+          setSpots(
+            runtimeRef.current.map((rt) => {
+              const at = rt.body?.getPosition();
+              return { x: (at?.x ?? 0) * PPM, y: (at?.y ?? 0) * PPM };
+            })
+          );
+          vibrate(20);
           phaseRef.current = "done";
           setPhase("done");
           rafRef.current = null;
@@ -644,6 +744,7 @@ export default function DicePage() {
     shadowElsRef.current.length = next.length;
     valuesRef.current = next;
     setValues(next);
+    setShown(0);
     phaseRef.current = "idle";
     setPhase("idle");
   };
@@ -652,6 +753,46 @@ export default function DicePage() {
   useEffect(() => {
     if (phaseRef.current === "idle") layoutIdle();
   }, [values.length, layoutIdle]);
+
+  /* 결과: 주사위를 하나씩 짚으며 더하고, 마지막에 조합 이름을 터뜨린다 */
+  useEffect(() => {
+    if (phase !== "done" || shown > values.length) return;
+    const timer = window.setTimeout(() => {
+      setShown(shown + 1);
+      if (shown < values.length) {
+        vibrate(10);
+        return;
+      }
+      const box = trayRef.current?.getBoundingClientRect();
+      if (!handName(values) || !box) return;
+      vibrate([30, 40, 80]);
+      CANDY_HEX.forEach((color, i) =>
+        burstRef.current?.burst(box.left + box.width * (0.1 + i * 0.2), box.bottom - 90, color, 16, 420, 0.9)
+      );
+    }, shown === 0 ? 120 : POP_MS);
+    return () => clearTimeout(timer);
+  }, [phase, shown, values]);
+
+  /* 튕긴 방향과 세기로 던진다. 짧게 누르면 위쪽으로 던진다 */
+  const onTrayDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || phaseRef.current === "rolling") return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    flickRef.current = { x: e.clientX, y: e.clientY, at: e.timeStamp };
+  };
+  const onTrayUp = (e: PointerEvent<HTMLDivElement>) => {
+    const from = flickRef.current;
+    flickRef.current = null;
+    if (!from) return;
+    const dx = e.clientX - from.x;
+    const dy = e.clientY - from.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < FLICK_MIN_PX) {
+      rollDice();
+      return;
+    }
+    const speed = dist / Math.max(16, e.timeStamp - from.at); // px/ms
+    rollDice({ x: dx / dist, y: dy / dist }, Math.min(1, speed / 2));
+  };
 
   /* 모바일 흔들기 — 최신 rollDice 를 ref 로 잡아 stale closure 를 피한다 */
   const rollRef = useRef(rollDice);
@@ -687,7 +828,8 @@ export default function DicePage() {
     return () => window.removeEventListener("devicemotion", handleMotion);
   }, []);
 
-  const total = values.reduce((s, v) => s + v, 0);
+  const total = values.slice(0, shown).reduce((s, v) => s + v, 0);
+  const hand = phase === "done" && shown > values.length ? handName(values) : null;
 
   return (
     <GameLayout title="주사위굴리기">
@@ -719,8 +861,18 @@ export default function DicePage() {
             배경 없이 페이지 표면을 그대로 쓰고, 경계만 얇게 표시한다. */}
         <div
           ref={trayRef}
-          onClick={rollDice}
-          className="relative flex-1 overflow-hidden rounded-2xl cursor-pointer ring-1 ring-veil/10"
+          onPointerDown={onTrayDown}
+          onPointerUp={onTrayUp}
+          onPointerCancel={() => {
+            flickRef.current = null;
+          }}
+          onKeyDown={(e) => {
+            if (e.repeat || (e.key !== "Enter" && e.key !== " ")) return;
+            e.preventDefault();
+            rollDice();
+          }}
+          tabIndex={0}
+          className="relative flex-1 touch-none select-none overflow-hidden rounded-2xl cursor-pointer ring-1 ring-veil/10"
           style={{
             perspective: `${PERSPECTIVE}px`,
             perspectiveOrigin: "50% 50%",
@@ -728,6 +880,7 @@ export default function DicePage() {
           role="button"
           aria-label="주사위 굴리기"
         >
+          <BurstCanvas ref={burstRef} gravity={0} />
           {/* 그림자 레이어: 3D 스택과 섞이지 않도록 주사위와 분리해 둔다 */}
           {values.map((_, i) => (
             <div
@@ -770,25 +923,46 @@ export default function DicePage() {
                 style={{ transformStyle: "preserve-3d" }}
               >
                 {/* 마주보는 면의 합이 7인 실제 주사위 전개도 */}
-                <DiceFace value={1} face="top" />
-                <DiceFace value={6} face="bottom" />
-                <DiceFace value={2} face="front" />
-                <DiceFace value={5} face="back" />
-                <DiceFace value={3} face="right" />
-                <DiceFace value={4} face="left" />
+                <DiceFace value={1} face="top" color={CANDY_BG[i]} />
+                <DiceFace value={6} face="bottom" color={CANDY_BG[i]} />
+                <DiceFace value={2} face="front" color={CANDY_BG[i]} />
+                <DiceFace value={5} face="back" color={CANDY_BG[i]} />
+                <DiceFace value={3} face="right" color={CANDY_BG[i]} />
+                <DiceFace value={4} face="left" color={CANDY_BG[i]} />
               </div>
             </div>
           ))}
 
-          {phase === "done" && (
-            /* bounceIn 키프레임이 transform 을 덮으므로 중앙 정렬은 바깥 div 가 맡는다 */
-            <div className="absolute bottom-6 left-1/2 -translate-x-1/2 pointer-events-none">
+          {/* 하나씩 짚을 때 주사위 위로 떠오르는 숫자 */}
+          {phase === "done" &&
+            values.slice(0, shown).map((v, i) => (
+              <span
+                key={`pop-${i}`}
+                className="pointer-events-none absolute z-10"
+                style={{ left: `calc(50% + ${spots[i]?.x ?? 0}px)`, top: `calc(50% + ${spots[i]?.y ?? 0}px)` }}
+              >
+                <span className="animate-dice-pop absolute rounded-xl bg-slate-900 px-2 text-3xl font-black text-strong ring-1 ring-slate-600">+{v}</span>
+              </span>
+            ))}
+        </div>
+
+        {/* 합계와 지난 결과. 주사위를 가리지 않게 트레이 밖에 두고, 높이를 고정한다 */}
+        <div className="flex h-16 items-center justify-center gap-3" aria-live="polite">
+          {phase === "done" && shown > 0 ? (
+            <>
               {/* 중립 표면 위이므로 text-white 가 아니라 text-strong */}
-              <div className="animate-bounce-in text-strong text-4xl font-bold">
-                {values.length > 1 && "합계 "}
+              <span key={shown} className="animate-bounce-in text-5xl font-black tabular-nums text-strong">
                 {total}
-              </div>
-            </div>
+              </span>
+              {hand && <span className="animate-bounce-in text-2xl font-black text-amber-500">{hand}</span>}
+            </>
+          ) : (
+            history.slice(0, 2).map((h, i) => (
+              <span key={i} className="rounded-md bg-slate-800 px-2 py-1 text-xs tabular-nums text-slate-400">
+                {h.join("·")}
+                {h.length > 1 && ` = ${h.reduce((s, v) => s + v, 0)}`}
+              </span>
+            ))
           )}
         </div>
 
@@ -796,7 +970,7 @@ export default function DicePage() {
         <div className="text-slate-400 text-sm text-center py-3">
           {phase === "rolling"
             ? "굴리는 중…"
-            : "화면을 터치하거나 흔들어서 굴리세요"}
+            : "휙 튕기거나, 누르거나, 흔들어서 굴리세요"}
         </div>
       </div>
     </GameLayout>
@@ -817,10 +991,10 @@ const FACE_TRANSFORM: Record<string, string> = {
  * border-radius 를 주면 잘려나간 자리마다 큐브 내부가 뚫려서 그 틈으로
  * 뒤쪽(그림자 등)이 검게 비친다. 각을 살리면 6면이 정확히 맞물려 빈틈이 없다.
  * 대신 테두리는 검은 실선(ring) 대신 안쪽 그림자로만 잡아 부드럽게 만든다. */
-function DiceFace({ value, face }: { value: number; face: string }) {
+function DiceFace({ value, face, color }: { value: number; face: string; color: string }) {
   return (
     <div
-      className="absolute inset-0 bg-gradient-to-br from-white via-zinc-100 to-zinc-200 shadow-[inset_0_0_0_1px_rgba(63,63,70,0.13),inset_0_2px_3px_rgba(255,255,255,0.95),inset_0_-9px_14px_-8px_rgba(63,63,70,0.3)]"
+      className={`absolute inset-0 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25),inset_0_3px_6px_rgba(255,255,255,0.65),inset_0_-10px_16px_-8px_rgba(0,0,0,0.35)] ${color}`}
       style={{ transform: FACE_TRANSFORM[face], backfaceVisibility: "hidden" }}
     >
       <DiceDots value={value} />
@@ -830,12 +1004,10 @@ function DiceFace({ value, face }: { value: number; face: string }) {
 
 /* 주사위 눈 */
 function DiceDots({ value }: { value: number }) {
-  const dot = (key: number, isOne = false) => (
+  const dot = (key: number, big = false) => (
     <div
       key={key}
-      className={`w-2.5 h-2.5 rounded-full shadow-[inset_0_1px_1.5px_rgba(0,0,0,0.55)] ${
-        isOne ? "bg-red-600" : "bg-zinc-800"
-      }`}
+      className={`rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.35)] ${big ? "h-5 w-5" : "h-3 w-3"}`}
     />
   );
 
