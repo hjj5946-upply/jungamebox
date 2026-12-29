@@ -2,7 +2,10 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import { fitCanvas } from "../../lib/neon";
 import { vibrate } from "../../lib/vibrate";
 import { layoutLabel } from "./label";
-import { FIXED_DT, cellCountFor, colorAt, phaseOf, pickSpin, ridgeAt, sectorAt, stepWheel, type Spin } from "./wheel";
+import {
+  FIXED_DT, PIN, POINTER,
+  cellCountFor, colorAt, pickSpin, pushAt, sectorAt, stepWheel, toPhysics, toScreen, type Spin,
+} from "./wheel";
 
 export type WheelHandle = { spin: () => void };
 /** 화면에 놓인 원판의 자리(px). top 은 화살표 꼭대기 */
@@ -27,7 +30,7 @@ const LABEL_R = 94;
 const FRAME = 1.12; // 전구 테 바깥(원판 반지름의 배수)
 const BULB_R = 1.06;
 const BULBS = 30;
-const HEAD = 0.08; // 화살표가 테 위로 솟은 높이
+const HEAD = 0.16; // 화살표가 테 위로 솟은 높이
 const RADIAL_FROM = 13; // 이 개수부터 이름을 세로로 쓴다
 
 const ZOOM = 1.85;
@@ -37,7 +40,6 @@ const MAX_FRAME = 0.1;
 const FLICK_VEL = 220; // 이보다 빠르게 튕겨야 돈다
 const VIBE_GAP = 55;
 
-const FLAP_MAX = 17;
 const FLAP_STIFF = 1800;
 const FLAP_DAMP = 30;
 
@@ -145,16 +147,16 @@ function paintWheel(names: string[], size: number, font: string) {
   const pins = cellCountFor(count);
   for (let i = 0; i < pins; i++) {
     const a = rad((i * 360) / pins);
-    const x = RIM + 144 * Math.sin(a);
-    const y = RIM - 144 * Math.cos(a);
+    const x = RIM + RIM * PIN.orbit * Math.sin(a);
+    const y = RIM - RIM * PIN.orbit * Math.cos(a);
     const edge = count > 0 && i % (pins / count) === 0;
     ctx.fillStyle = "#7c2d12";
     ctx.beginPath();
-    ctx.arc(x, y + 0.8, edge ? 4 : 2.8, 0, TAU);
+    ctx.arc(x, y + 0.8, edge ? 3.8 : 3.3, 0, TAU);
     ctx.fill();
     ctx.fillStyle = "#fffbeb";
     ctx.beginPath();
-    ctx.arc(x, y, edge ? 3.4 : 2.2, 0, TAU);
+    ctx.arc(x, y, edge ? 3.3 : 2.8, 0, TAU);
     ctx.fill();
   }
   return canvas;
@@ -183,7 +185,7 @@ export default function CarnivalWheel({ ref, names, bottom, onBox, onStart, onPa
     let box: WheelBox = { cx: 0, cy: 0, r: 0, top: 0, width: 0 };
     let art: HTMLCanvasElement | null = null;
 
-    let rot = 0; // 화면 회전각(도)
+    let rot = -180 / cellCountFor(propsRef.current.names.length); // 화면 회전각(도). 화살표가 핀 사이에 서게
     let dir: 1 | -1 = 1;
     let spin: Spin | null = null;
     let settle = 0; // 멈춘 뒤 결과를 알리기까지 남은 시간(초)
@@ -216,9 +218,17 @@ export default function CarnivalWheel({ ref, names, bottom, onBox, onStart, onPa
       propsRef.current.onBox(box);
     };
 
+    const turn = (way: 1 | -1) => {
+      if (dir === way) return;
+      dir = way;
+      // flap 은 도는 방향 기준이라 방향이 바뀌면 부호도 바꿔야 화면에서 튀지 않는다
+      flap = -flap;
+      flapVel = -flapVel;
+    };
+
     const start = (way: 1 | -1, power: number | null) => {
       if (spin || settle > 0 || count() < 2) return;
-      dir = way;
+      turn(way);
       spin = pickSpin(rot, count(), dir, power);
       acc = 0;
       win = -1;
@@ -310,23 +320,22 @@ export default function CarnivalWheel({ ref, names, bottom, onBox, onStart, onPa
 
       // 화살표. 위쪽 못을 축으로 핀에 밀려 흔들린다
       ctx.save();
-      ctx.translate(cx, top + r * 0.075);
+      ctx.translate(cx, cy - r * POINTER.pivot);
       ctx.rotate(rad(-dir * flap));
-      ctx.fillStyle = "#450a0a";
       ctx.beginPath();
-      ctx.moveTo(-r * 0.082, 0);
-      ctx.arc(0, 0, r * 0.082, Math.PI, 0);
-      ctx.lineTo(0, r * 0.285);
-      ctx.fill();
+      ctx.arc(0, 0, r * POINTER.half, Math.PI, 0);
+      ctx.lineTo(0, r * POINTER.length);
+      ctx.closePath();
       ctx.fillStyle = "#f8fafc";
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.062, 0);
-      ctx.arc(0, 0, r * 0.062, Math.PI, 0);
-      ctx.lineTo(0, r * 0.245);
       ctx.fill();
+      // 테두리는 안쪽으로만 그려 핀과 닿는 윤곽을 지킨다
+      ctx.clip();
+      ctx.strokeStyle = "#450a0a";
+      ctx.lineWidth = r * 0.028;
+      ctx.stroke();
       ctx.fillStyle = "#e11d48";
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.033, 0, TAU);
+      ctx.arc(0, 0, r * 0.022, 0, TAU);
       ctx.fill();
       ctx.restore();
     };
@@ -339,18 +348,23 @@ export default function CarnivalWheel({ ref, names, bottom, onBox, onStart, onPa
 
       const cell = cellNow();
       let crossed = 0;
-      const moving = spin !== null || settle > 0 || drag !== null || Math.abs(flapVel) > 1;
+      const moving = spin !== null || settle > 0 || drag !== null || Math.abs(flapVel) > 1 || flap > pushAt(toPhysics(rot, dir), cell) + 0.1;
       if (moving) {
         acc += dt;
         while (acc >= FIXED_DT) {
           acc -= FIXED_DT;
           if (spin) {
             if (!spin.done) crossed += stepWheel(spin, cell);
-            rot = spin.rot * dir;
+            rot = toScreen(spin.rot, dir);
           }
-          const target = FLAP_MAX * ridgeAt(phaseOf(rot * dir, cell)).h;
-          flapVel += ((target - flap) * FLAP_STIFF - flapVel * FLAP_DAMP) * FIXED_DT;
+          // 스프링은 늘 똑바로 서려 하고, 핀은 화살표를 뚫지 못한다
+          flapVel -= (flap * FLAP_STIFF + flapVel * FLAP_DAMP) * FIXED_DT;
           flap += flapVel * FIXED_DT;
+          const push = pushAt(toPhysics(rot, dir), cell);
+          if (push > 0 && flap <= push) {
+            flap = push;
+            flapVel = 0;
+          }
         }
       }
 
@@ -361,7 +375,7 @@ export default function CarnivalWheel({ ref, names, bottom, onBox, onStart, onPa
           lastVibe = now;
           vibrate(speed > 400 ? 7 : speed > 150 ? 11 : 16);
         }
-        const index = sectorAt(rot, count());
+        const index = sectorAt(spin.rot * dir, count());
         if (index !== pointed) {
           pointed = index;
           propsRef.current.onPass(index);
@@ -374,7 +388,7 @@ export default function CarnivalWheel({ ref, names, bottom, onBox, onStart, onPa
         settle -= dt;
         if (settle <= 0) {
           settle = 0;
-          win = sectorAt(rot, count());
+          win = pointed;
           winAge = 0;
           propsRef.current.onStop(win);
         }
@@ -420,7 +434,8 @@ export default function CarnivalWheel({ ref, names, bottom, onBox, onStart, onPa
       if (step === 0) return;
       const before = rot;
       rot += step;
-      dir = step > 0 ? 1 : -1;
+      // 핀에 걸려 기울어 있는 동안에는 되돌려도 같은 쪽에서 풀려야 한다
+      if (pushAt(toPhysics(before, dir), cellNow()) === 0) turn(step > 0 ? 1 : -1);
       if (Math.floor(before / cellNow()) !== Math.floor(rot / cellNow())) vibrate(8);
       drag.path.push({ t: e.timeStamp, rot });
     };
@@ -452,7 +467,7 @@ export default function CarnivalWheel({ ref, names, bottom, onBox, onStart, onPa
         // 명단이 바뀌면 처음 각도로 되돌린다
         if (!spin) {
           win = -1;
-          rot = 0;
+          rot = -cellNow() / 2; // 화살표가 핀 사이에 서게
           flap = 0;
           flapVel = 0;
         }
