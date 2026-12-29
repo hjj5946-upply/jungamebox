@@ -17,6 +17,7 @@ const NONE = Array<boolean>(CELLS).fill(false);
 export default function BingoPage() {
   const [mode, setMode] = useState<Mode>("number");
   const [texts, setTexts] = useState(numberBoard);
+  const [auto, setAuto] = useState(NONE); // 주제로 채운 칸. 다른 주제를 누르면 이 칸만 바뀐다
   const [lit, setLit] = useState(NONE);
   const [dealId, setDealId] = useState(0); // 새 판마다 올려 등불이 다시 내려오게 한다
   const [drawn, setDrawn] = useState<string[]>([]); // 번호 뽑기로 나온 번호
@@ -118,6 +119,19 @@ export default function BingoPage() {
     if (value.length > MAX_TEXT) return;
     setNotice("");
     setTexts((prev) => prev.map((t, i) => (i === cell ? cleanText(value) : t)));
+    setAuto((prev) => prev.map((v, i) => (i === cell ? false : v)));
+  };
+
+  const fillTopic = (words: string[]) => {
+    // 직접 쓴 단어는 남기고, 빈칸과 전에 주제로 채운 칸을 새로 채운다
+    const own = texts.map((t, i) => (auto[i] ? "" : t));
+    if (own.every((t) => t.trim())) {
+      setNotice("직접 쓴 단어로 꽉 찼어요. 바꿀 칸을 지워 주세요");
+      return;
+    }
+    setNotice("");
+    setTexts(fillBlanks(own, words));
+    setAuto(own.map((t) => !t.trim()));
   };
 
   const startWords = () => {
@@ -265,10 +279,7 @@ export default function BingoPage() {
             {TOPICS.map((topic) => (
               <button
                 key={topic.name}
-                onClick={() => {
-                  setNotice("");
-                  setTexts((prev) => fillBlanks(prev, topic.words));
-                }}
+                onClick={() => fillTopic(topic.words)}
                 className="flex-1 rounded-xl bg-slate-800 py-2.5 text-sm font-bold text-strong transition-colors hover:bg-slate-700"
               >
                 {topic.name}
@@ -293,7 +304,14 @@ export default function BingoPage() {
             </button>
           ) : (
             <button
-              onClick={() => deal("edit", mode === "word" ? texts : Array<string>(CELLS).fill(""))}
+              onClick={() => {
+                if (mode === "word") {
+                  deal("edit", texts);
+                  return;
+                }
+                setAuto(NONE);
+                deal("edit", Array<string>(CELLS).fill(""));
+              }}
               className="flex-1 rounded-2xl bg-orange-600 py-3.5 font-bold text-white transition active:scale-95"
             >
               {mode === "word" ? "단어 고치기" : "단어 빙고"}

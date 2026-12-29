@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
+import { layoutLabel } from "../components/roulette/label";
 import GameLayout from "../layouts/GameLayout";
 import { shuffle } from "../lib/shuffle";
 import { vibrate } from "../lib/vibrate";
@@ -37,12 +39,23 @@ const PALETTE = [
 
 const MAX_OPTIONS = 12;
 
+/** 아직 쓰지 않은 색을 고른다. 색이 최대 항목 수만큼 있어 항상 남는 색이 있다. */
+function nextColor(options: RouletteOption[]) {
+  const used = new Set(options.map((opt) => opt.color));
+  for (let i = 0; i < PALETTE.length; i++) {
+    const color = PALETTE[(options.length + i) % PALETTE.length];
+    if (!used.has(color)) return color;
+  }
+  return PALETTE[options.length % PALETTE.length];
+}
+
 /* ── 도형 (viewBox "0 0 300 300" 기준) ────────────────────────── */
 const CENTER = 150;
 const BAND_RING = 150; // 바탕 원. 칸보다 1 크게 둬서 이 1 이 원판 외곽선이 된다
 const BAND_OUTER = 149; // 띠(칸) 바깥 반지름
 const BAND_INNER = 140; // 띠 안쪽 반지름 — 폭 9(지름의 3%)
 const SECTOR_RADIUS = 138; // 색칸 반지름. 띠와 사이의 2 만큼이 검은 테로 남는다
+const LABEL_RADIUS = SECTOR_RADIUS * 0.68; // 이름 중심이 놓이는 반지름
 const CELL_GAP = 2.2; // 칸 사이 홈(도). 화살표가 걸리는 턱이 된다
 const CELL_EDGE = 0.6; // 칸 윤곽선 굵기. 얇은 띠에서 칸 하나하나를 또렷하게 만든다
 const MIN_CELLS = 24; // 띠 칸 최소 개수
@@ -243,7 +256,7 @@ function cellPath(index: number, total: number) {
 function textPosition(index: number, total: number) {
   const per = 360 / total;
   const mid = index * per + per / 2;
-  const p = polar(mid, SECTOR_RADIUS * 0.68);
+  const p = polar(mid, LABEL_RADIUS);
   return { x: p.x, y: p.y, angle: mid };
 }
 
@@ -375,7 +388,7 @@ export default function RoulettePage() {
     } else {
       setOptions([
         ...options,
-        { id: Date.now(), label, color: PALETTE[options.length % PALETTE.length] },
+        { id: Date.now(), label, color: nextColor(options) },
       ]);
     }
 
@@ -467,26 +480,34 @@ export default function RoulettePage() {
                 ))}
 
                 {/* 색칸. 칸 사이 구분선(stroke)은 두지 않는다. */}
-                {options.map((option, index) => (
-                  <g key={option.id}>
-                    <path d={sectorPath(index, options.length)} fill={option.color} />
-                    <text
-                      x={textPosition(index, options.length).x}
-                      y={textPosition(index, options.length).y}
-                      transform={`rotate(${textPosition(index, options.length).angle} ${
-                        textPosition(index, options.length).x
-                      } ${textPosition(index, options.length).y})`}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fill="white"
-                      fontWeight="bold"
-                      fontSize="14"
-                      className="select-none"
-                    >
-                      {option.label}
-                    </text>
-                  </g>
-                ))}
+                {options.map((option, index) => {
+                  const { x, y, angle } = textPosition(index, options.length);
+                  const label = layoutLabel(
+                    option.label, options.length, SECTOR_RADIUS, LABEL_RADIUS
+                  );
+                  return (
+                    <g key={option.id}>
+                      <path d={sectorPath(index, options.length)} fill={option.color} />
+                      <g transform={`rotate(${angle} ${x} ${y})`}>
+                        {label.lines.map((line, i) => (
+                          <text
+                            key={i}
+                            x={x}
+                            y={y + line.offset}
+                            textAnchor="middle"
+                            dominantBaseline="middle"
+                            fill="white"
+                            fontWeight="bold"
+                            fontSize={label.size}
+                            className="select-none"
+                          >
+                            {line.text}
+                          </text>
+                        ))}
+                      </g>
+                    </g>
+                  );
+                })}
               </svg>
 
               <button
@@ -496,16 +517,16 @@ export default function RoulettePage() {
                   absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2
                   w-20 h-20 rounded-full z-20 shadow-lg
                   flex flex-col items-center justify-center
-                  font-bold text-white text-sm
+                  font-bold text-sm
                   transition-all duration-200
                   ${isSpinning || options.length === 0
-                    ? "bg-slate-700 cursor-not-allowed opacity-70"
-                    : "bg-gradient-to-br from-green-600 to-green-700 hover:from-green-500 hover:to-green-600 hover:scale-110 cursor-pointer active:scale-95"
+                    ? "bg-slate-700 text-strong cursor-not-allowed opacity-70"
+                    : "text-white bg-gradient-to-br from-green-600 to-green-700 hover:from-green-500 hover:to-green-600 hover:scale-110 cursor-pointer active:scale-95"
                   }
                 `}
               >
                 {isSpinning ? (
-                  <span className="text-xs">...</span>
+                  <LoaderCircle className="w-9 h-9 animate-spin" strokeWidth={2.5} aria-label="돌아가는 중" />
                 ) : (
                   <>
                     <span className="text-xl">▶</span>
