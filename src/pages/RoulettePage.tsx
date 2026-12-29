@@ -1,620 +1,277 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { LoaderCircle } from "lucide-react";
-import { layoutLabel } from "../components/roulette/label";
 import GameLayout from "../layouts/GameLayout";
+import BurstCanvas, { type BurstHandle } from "../components/BurstCanvas";
+import CarnivalWheel, { type WheelBox, type WheelHandle } from "../components/roulette/CarnivalWheel";
+import { MAX_ENTRIES, MAX_NAME, addName, colorAt, defaultEntries, type Entry } from "../components/roulette/wheel";
 import { shuffle } from "../lib/shuffle";
 import { vibrate } from "../lib/vibrate";
 
 /**
- * 돌려돌림판.
- *
- * 원판 바깥을 칸칸이 나뉜 띠가 감싸고, 위쪽 화살표가 그 칸턱을 하나씩 타넘으며
- * 다다다 걸리다가 서서히 멈춘다.
- *
- * 물리는 고정 시간간격(1/120초) 루프다. 프레임 간격에 따라 결과가 달라지지 않고,
- * 화살표 스프링도 폭주하지 않는다.
- *
- * 회전각/화살표 각도는 state 가 아니라 ref + DOM transform 이다.
- * 프레임마다 리렌더하면 SVG 를 매번 다시 그리게 되므로.
- * 리렌더가 끼어들어도 useLayoutEffect 가 현재 ref 값을 다시 발라 어긋나지 않는다.
+ * 돌려돌림판. 원판은 components/roulette/CarnivalWheel, 회전과 당첨 규칙은 wheel.ts 에 있다.
+ * 이름을 넣는 방식은 자주 쓰는 사용자가 편해해서 예전 화면 그대로 두었다. 바꾸기 전에 먼저 알릴 것.
  */
 
-type RouletteOption = {
-  id: number;
-  label: string;
-  color: string;
-  /** 아직 이용자가 이름을 바꾸지 않은 기본 옵션 */
-  isPlaceholder?: boolean;
-};
+type Sign = { name: string; color: string };
+type Result = Sign & { id: number };
 
-const defaultOptions: RouletteOption[] = [
-  { id: 1, label: "옵션 1", color: "#3B82F6", isPlaceholder: true },
-  { id: 2, label: "옵션 2", color: "#10B981", isPlaceholder: true },
-];
-
-const PALETTE = [
-  "#ad1313", "#10B981", "#F59E0B", "#fa6161", "#8B5CF6", "#EC4899",
-  "#06B6D4", "#84CC16", "#F97316", "#3B82F6", "#9333EA", "#DB2777",
-];
-
-const MAX_OPTIONS = 12;
-
-/** 아직 쓰지 않은 색을 고른다. 색이 최대 항목 수만큼 있어 항상 남는 색이 있다. */
-function nextColor(options: RouletteOption[]) {
-  const used = new Set(options.map((opt) => opt.color));
-  for (let i = 0; i < PALETTE.length; i++) {
-    const color = PALETTE[(options.length + i) % PALETTE.length];
-    if (!used.has(color)) return color;
-  }
-  return PALETTE[options.length % PALETTE.length];
-}
-
-/* ── 도형 (viewBox "0 0 300 300" 기준) ────────────────────────── */
-const CENTER = 150;
-const BAND_RING = 150; // 바탕 원. 칸보다 1 크게 둬서 이 1 이 원판 외곽선이 된다
-const BAND_OUTER = 149; // 띠(칸) 바깥 반지름
-const BAND_INNER = 140; // 띠 안쪽 반지름 — 폭 9(지름의 3%)
-const SECTOR_RADIUS = 138; // 색칸 반지름. 띠와 사이의 2 만큼이 검은 테로 남는다
-const LABEL_RADIUS = SECTOR_RADIUS * 0.68; // 이름 중심이 놓이는 반지름
-const CELL_GAP = 2.2; // 칸 사이 홈(도). 화살표가 걸리는 턱이 된다
-const CELL_EDGE = 0.6; // 칸 윤곽선 굵기. 얇은 띠에서 칸 하나하나를 또렷하게 만든다
-const MIN_CELLS = 24; // 띠 칸 최소 개수
-
-// 띠는 밝은 톤·어두운 톤을 번갈아 칠한다.
-// 폭이 지름의 3% 뿐이라 대비가 약하면 테두리 자체가 배경에 묻힌다.
-// 두 톤 중 하나는 어느 테마에서든 배경과 붙지 않으므로 양쪽에서 눈금이 보인다.
-const BAND_GROOVE = "#000000"; // 칸 사이 홈 + 칸 윤곽선 + 띠 안쪽 테
-const BAND_LIGHT = "#dfe5f2";
-const BAND_DARK = "#1d2331";
-
-/* ── 회전 물리 (단위: 도, 초) ─────────────────────────────────── */
-const FIXED_DT = 1 / 120; // 물리 스텝. 화면 주사율과 무관하게 고정
-const MAX_FRAME = 0.1; // 탭 복귀 등으로 프레임이 벌어져도 여기까지만 따라잡는다
-
-const START_VEL_MIN = 1350; // 초기 각속도 ≈ 3.8바퀴/초
-const START_VEL_MAX = 1950;
-const MAX_PICKS = 1000; // 출발 속도를 다시 뽑는 상한. 보통 수십 번 안에 끝난다
-const AIR_DECAY = 0.72; // 1초 뒤 남는 속도 비율 — 공기저항
-const AXLE_KINETIC = 12; // 돌고 있을 때의 축 마찰 (deg/s²). 낮게 둬야 끝에서 한 칸씩 아쉽게 밀린다
-const AXLE_STATIC = 300; // 멎어 있을 때 버티는 힘 (deg/s²). 턱이 미는 힘이 이보다 작으면 그대로 걸려 선다
-const CREST_LOSS = 0.99; // 턱을 넘을 때마다 부딪히며 잃는 비율 (곱셈이라 속도와 무관하게 항상 손해)
-const CATCH_VEL = 70; // 이 아래로 떨어지면 턱에 걸리는 손실이 커진다
-const CATCH_LOSS = 0.96;
-const REST_VEL = 3; // 이 아래면 정지마찰 판정에 들어간다
-
-/* ── 턱 모양 ──────────────────────────────────────────────────
-   칸 하나를 [평평한 홈] → [완만한 오르막] → [가파른 낙차] 로 본다.
-   이 높이차가 그대로 위치에너지라서, 턱을 오를 때는 원판을 되밀고
-   내려갈 때는 진행 방향으로 민다. */
-const RIDGE_START = 0.75; // 칸의 앞 3/4 은 평평한 홈 — 여기서 힘없이 멎으면 화살표는 반듯하다
-const RIDGE_DROP = 0.08; // 턱을 넘어 다음 홈으로 떨어지는 구간
-const RIDGE_ACCEL = 100; // 턱 경사가 만드는 접선 가속 계수
-const RIDGE_PRELOAD = 0.25; // 화살표가 평소에도 띠를 누르고 있는 정도
-
-/* 턱을 내려갈 때 되돌려받는 힘의 비율. 나머지는 부딪히는 소리·충격으로 사라진다.
-   이게 1(=완전 보존력)이면 두 가지가 어긋난다.
-   ① 고정 스텝 적분에서는 가파른 낙차를 한두 스텝에 건너뛰므로 오차가 쌓이고,
-      특정 속도에서 얻는 쪽으로 균형이 맞아 원판이 등속으로 영원히 돈다.
-   ② 감쇠가 약할수록 그 균형점이 잘 생기는데, 자연스러운 마무리를 위해 축마찰을 낮춰야 한다.
-   1 보다 작게 두면 턱을 넘는 방향과 무관하게 칸마다 위치에너지의 (1-이 값) 이 사라져
-   에너지가 단조 감소한다 → 반드시 멈춘다.
-   동시에 이 절대 손실이 "마지막 한 칸을 못 넘고 스르르 되굴러 내려오는" 마무리를 만든다.
-   정지 임계속도 ≈ sqrt(1.5 * (1-이 값) * RIDGE_ACCEL * 칸크기) ≈ 35deg/s (칸당 0.43초). */
-const RIDGE_DROP_RETURN = 0.45;
-
-/* ── 화살표(플래퍼) 스프링 ────────────────────────────────────── */
-const FLAP_MAX = 15; // 턱 꼭대기에서의 각도
-const FLAP_STIFF = 1800; // 스프링 강성 (고유진동수 ≈ 6.7Hz)
-const FLAP_DAMP = 30; // 감쇠. 임계(≈85)보다 낮게 둬서 되튕기는 맛을 남긴다
-const FLAP_SETTLED = 0.2; // 턱 높이와 이만큼 가까워지면 떨림이 멎은 것으로 본다
-const FLAP_SETTLED_VEL = 2;
-
-/** 칸 안 위치(0~1)에서의 턱 높이 h(0~1)와 기울기 dh/dphase. */
-function ridgeAt(phase: number) {
-  if (phase < RIDGE_START) return { h: 0, slope: 0 };
-  const crest = 1 - RIDGE_DROP;
-  if (phase < crest) {
-    const w = crest - RIDGE_START;
-    return { h: (phase - RIDGE_START) / w, slope: 1 / w };
-  }
-  return { h: 1 - (phase - crest) / RIDGE_DROP, slope: -1 / RIDGE_DROP };
-}
-
-/** 칸 안에서의 위치(0~1) */
-function phaseOf(rotation: number, cell: number) {
-  return (((rotation % cell) + cell) % cell) / cell;
-}
-
-/* ── 진동 ─────────────────────────────────────────────────────── */
-// 초반에는 초당 100번 넘게 턱을 지나므로 그대로 울리면 모터가 못 따라오고 호출만 쌓인다.
-// 최소 간격을 둬서 빠를 때는 붕― 하고 이어지고, 느려지면 딱, 딱 하고 끊기게 만든다.
-const VIBE_GAP = 55; // ms — 이보다 자주 울리지 않는다
-const VIBE_FAST = 7; // ms — 빠를 때 (붕― 하는 결)
-const VIBE_MID = 11;
-const VIBE_SLOW = 16; // ms — 느릴 때 (한 칸씩 또렷하게)
+const PARTY = ["#facc15", "#f43f5e", "#22d3ee", "#a78bfa", "#4ade80"];
 const VIBE_RESULT = [30, 90, 30]; // 결과 확정: 울림-쉼-울림 두 번
 
-/** 띠 칸은 항상 색칸 경계에 맞도록 칸 수의 배수로 잡는다. (2칸→24, 5칸→25, 12칸→24) */
-function cellCountFor(optionCount: number) {
-  if (optionCount <= 0) return MIN_CELLS;
-  return optionCount * Math.ceil(MIN_CELLS / optionCount);
-}
-
-/**
- * 회전각이 rotation 일 때 12시 방향 화살표 아래에 있는 칸.
- * 칸 i 는 회전 전 -90°+i*per 에서 시작하므로, 화살표가 가리키는 칸은 -rotation 을 칸 크기로 나눈 몫이다.
- */
-function sectorAt(rotation: number, count: number) {
-  const per = 360 / count;
-  const normalized = (((-rotation % 360) + 360) % 360) / per;
-  return Math.min(count - 1, Math.floor(normalized));
-}
-
-type Wheel = { rot: number; vel: number; done: boolean };
-
-/** 원판을 한 스텝 진행시키고, 이번에 넘은 턱 수를 돌려준다. */
-function stepWheel(wheel: Wheel, cell: number, dt: number): number {
-  const { h, slope } = ridgeAt(phaseOf(wheel.rot, cell));
-
-  // 턱 경사가 만드는 접선 가속. 눌린 만큼 세게 버티므로 (선하중 + 높이) 를 곱한다.
-  // 항상 "턱을 내려가는 쪽"으로 미는 힘이다 (오르막 slope>0 이면 뒤로, 낙차 slope<0 이면 앞으로).
-  const ridgeForce = -RIDGE_ACCEL * (RIDGE_PRELOAD + h) * slope;
-  let accel = ridgeForce;
-
-  // 지금 턱을 내려가는 중이면(진행 방향으로 높이가 낮아짐) 일부만 되돌려받는다.
-  // 진행 방향이 아니라 오르내림으로 판정해야 한다 — 되굴러 내려갈 때도 소산돼야
-  // 역방향으로 에너지를 얻어 뒤로 무한히 가속하는 일이 없다.
-  if (Math.sign(wheel.vel) * slope < 0) accel *= RIDGE_DROP_RETURN;
-
-  wheel.vel *= Math.pow(AIR_DECAY, dt);
-
-  if (Math.abs(wheel.vel) > REST_VEL) {
-    // 돌고 있다 — 운동마찰이 진행 방향 반대로 걸린다
-    accel -= Math.sign(wheel.vel) * AXLE_KINETIC;
-  } else if (Math.abs(ridgeForce) <= AXLE_STATIC) {
-    // 거의 멎었는데 턱이 미는 힘이 정지마찰을 못 이긴다 → 여기서 그대로 선다.
-    // 판정은 소산을 뺀 ridgeForce 로 한다. 아직 움직이지 않아 부딪힐 일이 없고,
-    // 깎인 값으로 재면 오르막 중턱에서 버티는 것처럼 보여 화살표가 크게 기운 채 멈춘다.
-    wheel.vel = 0;
-    accel = 0;
-    wheel.done = true;
-  } else {
-    // 정지마찰을 이겨 다시 움직이기 시작한다. 아직 정지 상태이므로 소산 없이 민다.
-    accel = ridgeForce - Math.sign(ridgeForce) * AXLE_STATIC;
-  }
-
-  if (!wheel.done) {
-    wheel.vel += accel * dt;
-    const prev = wheel.rot;
-    wheel.rot += wheel.vel * dt;
-
-    // 턱을 넘었으면 부딪히며 에너지를 잃는다 (뒤로 되넘어가는 경우는 세지 않는다)
-    const crossed = Math.floor(wheel.rot / cell) - Math.floor(prev / cell);
-    if (crossed > 0) {
-      wheel.vel *= Math.pow(CREST_LOSS, crossed);
-      if (wheel.vel < CATCH_VEL) wheel.vel *= CATCH_LOSS;
-      return crossed;
-    }
-  }
-  return 0;
-}
-
-/**
- * 모든 항목이 같은 확률로 걸리는 출발 속도를 고른다.
- *
- * 속도만 무작위로 뽑으면 출발 각도에 따라 자주 걸리는 칸이 생긴다.
- * 그래서 당첨 칸을 먼저 고르게 뽑고, 그 칸에 멈추는 속도가 나올 때까지 다시 뽑는다.
- * 스텝이 고정이라 여기서 미리 돌려 본 결과와 화면의 회전은 항상 같다.
- */
-function pickStartVelocity(rot: number, count: number): number {
-  const cell = 360 / cellCountFor(count);
-  const winner = Math.floor(Math.random() * count);
-  let vel = START_VEL_MIN;
-  for (let i = 0; i < MAX_PICKS; i++) {
-    vel = START_VEL_MIN + Math.random() * (START_VEL_MAX - START_VEL_MIN);
-    const wheel: Wheel = { rot, vel, done: false };
-    while (!wheel.done) stepWheel(wheel, cell, FIXED_DT);
-    if (sectorAt(wheel.rot, count) === winner) break;
-  }
-  return vel;
-}
-
-function polar(angleDeg: number, r: number) {
-  const rad = (angleDeg - 90) * (Math.PI / 180);
-  return { x: CENTER + r * Math.cos(rad), y: CENTER + r * Math.sin(rad) };
-}
-
-function sectorPath(index: number, total: number) {
-  const per = 360 / total;
-  const a = polar(index * per, SECTOR_RADIUS);
-  const b = polar((index + 1) * per, SECTOR_RADIUS);
-  const large = per > 180 ? 1 : 0;
-  return `M ${CENTER} ${CENTER} L ${a.x} ${a.y} A ${SECTOR_RADIUS} ${SECTOR_RADIUS} 0 ${large} 1 ${b.x} ${b.y} Z`;
-}
-
-/** 띠의 칸 하나 (고리 조각). 양옆을 CELL_GAP 만큼 깎아 바탕색이 홈처럼 드러나게 한다. */
-function cellPath(index: number, total: number) {
-  const per = 360 / total;
-  const start = index * per + CELL_GAP / 2;
-  const end = (index + 1) * per - CELL_GAP / 2;
-  const large = end - start > 180 ? 1 : 0;
-
-  const o0 = polar(start, BAND_OUTER);
-  const o1 = polar(end, BAND_OUTER);
-  const i1 = polar(end, BAND_INNER);
-  const i0 = polar(start, BAND_INNER);
-
-  return [
-    `M ${o0.x} ${o0.y}`,
-    `A ${BAND_OUTER} ${BAND_OUTER} 0 ${large} 1 ${o1.x} ${o1.y}`,
-    `L ${i1.x} ${i1.y}`,
-    `A ${BAND_INNER} ${BAND_INNER} 0 ${large} 0 ${i0.x} ${i0.y}`,
-    "Z",
-  ].join(" ");
-}
-
-function textPosition(index: number, total: number) {
-  const per = 360 / total;
-  const mid = index * per + per / 2;
-  const p = polar(mid, LABEL_RADIUS);
-  return { x: p.x, y: p.y, angle: mid };
-}
-
 export default function RoulettePage() {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const wheelRef = useRef<SVGSVGElement>(null);
-  const pointerRef = useRef<HTMLDivElement>(null);
-
-  const rotationRef = useRef(0); // 누적 회전각(도)
-  const flapRef = useRef(0); // 화살표가 밀려난 각도(도)
-  const rafRef = useRef<number | null>(null);
-
-  const [options, setOptions] = useState<RouletteOption[]>(defaultOptions);
-  const [result, setResult] = useState<RouletteOption | null>(null);
-  const [isSpinning, setIsSpinning] = useState(false);
+  const [entries, setEntries] = useState<Entry[]>(defaultEntries);
+  const [spinning, setSpinning] = useState(false);
+  const [pointed, setPointed] = useState<Sign | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
   const [inputValue, setInputValue] = useState("");
+  const [box, setBox] = useState<WheelBox | null>(null);
+  const [panelHeight, setPanelHeight] = useState(264);
 
-  const cellCount = cellCountFor(options.length);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const wheelRef = useRef<WheelHandle>(null);
+  const burstRef = useRef<BurstHandle>(null);
+  const timersRef = useRef<number[]>([]);
+  const spinNextRef = useRef(false); // 명단이 바뀐 뒤 바로 돌릴지
 
-  // 리렌더 후에도 현재 각도를 다시 발라 준다 (React 가 style 을 되돌리지 않게)
+  const active = entries.filter((e) => !e.out);
+  const canSpin = active.length >= 2;
+  const isFull = entries.length >= MAX_ENTRIES && !entries.some((e) => e.isPlaceholder);
+
+  useEffect(() => () => timersRef.current.forEach(clearTimeout), []);
+
+  // 입력칸과 목록이 차지하는 높이만큼 원판 자리를 비운다
   useLayoutEffect(() => {
-    if (wheelRef.current) {
-      wheelRef.current.style.transform = `rotate(${rotationRef.current}deg)`;
-    }
-    if (pointerRef.current) {
-      // 원판이 시계방향으로 돌면 12시 쪽 테두리는 오른쪽으로 흐른다.
-      // 화살표는 위쪽을 축으로 매달려 있으므로 끝이 오른쪽으로 밀리려면 음의 회전이어야 한다.
-      pointerRef.current.style.transform = `rotate(${-flapRef.current}deg)`;
-    }
-  });
-
-  // 페이지를 벗어날 때 루프와 진동 정리 (돌아가는 중에 나가면 진동이 남는다)
-  useEffect(() => {
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      vibrate(0);
-    };
+    const panel = panelRef.current;
+    if (!panel) return;
+    const measure = () => setPanelHeight(panel.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    return () => observer.disconnect();
   }, []);
 
-  const spin = () => {
-    if (isSpinning || options.length === 0) return;
+  // 원판이 새 명단으로 바뀐 다음에 돌린다(자식의 effect 가 먼저 실행된다)
+  useEffect(() => {
+    if (!spinNextRef.current) return;
+    spinNextRef.current = false;
+    wheelRef.current?.spin();
+  }, [entries]);
 
-    const count = options.length;
-    const cells = cellCountFor(count);
-    const cell = 360 / cells;
+  // 새로 넣은 이름이 목록에서 보이게 한다
+  const lastId = entries.at(-1)?.id;
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+  }, [entries.length, lastId]);
 
+  const change = (next: Entry[]) => {
+    setEntries(next);
     setResult(null);
-    setIsSpinning(true);
-
-    const wheel: Wheel = {
-      rot: rotationRef.current,
-      vel: pickStartVelocity(rotationRef.current, count),
-      done: false,
-    };
-    let flap = flapRef.current;
-    let flapVel = 0;
-    let acc = 0;
-    let last = performance.now();
-    let crossedInFrame = 0; // 이번 프레임에 넘은 턱 수 (진동 판정용)
-    let lastVibeAt = 0;
-
-    const tick = (dt: number) => {
-      if (!wheel.done) crossedInFrame += stepWheel(wheel, cell, dt);
-
-      // ── 화살표 ──
-      // 목표 각도는 지금 밟고 있는 턱의 높이 그 자체다.
-      // 낙차 구간에서 목표가 뚝 떨어지면 스프링이 되튕기며 "다닥" 이 된다.
-      // 원판이 오르막에 걸린 채 멈추면 목표가 0 이 아니므로 화살표도 기운 채로 남는다.
-      const target = FLAP_MAX * ridgeAt(phaseOf(wheel.rot, cell)).h;
-      flapVel += (target - flap) * FLAP_STIFF * dt - flapVel * FLAP_DAMP * dt;
-      flap += flapVel * dt;
-    };
-
-    const step = (now: number) => {
-      acc += Math.min((now - last) / 1000, MAX_FRAME);
-      last = now;
-
-      crossedInFrame = 0;
-      while (acc >= FIXED_DT) {
-        acc -= FIXED_DT;
-        tick(FIXED_DT);
-      }
-
-      // 턱을 넘었으면 진동. 속도가 낮을수록 길게 울려 한 칸씩 또렷해진다.
-      if (crossedInFrame > 0 && now - lastVibeAt >= VIBE_GAP) {
-        lastVibeAt = now;
-        vibrate(wheel.vel > 400 ? VIBE_FAST : wheel.vel > 150 ? VIBE_MID : VIBE_SLOW);
-      }
-
-      rotationRef.current = wheel.rot;
-      flapRef.current = flap;
-      if (wheelRef.current) wheelRef.current.style.transform = `rotate(${wheel.rot}deg)`;
-      if (pointerRef.current) pointerRef.current.style.transform = `rotate(${-flap}deg)`;
-
-      // 원판이 선 뒤에도 화살표가 마지막 떨림을 마칠 때까지 기다린다.
-      // 걸린 채로 섰다면 0 이 아니라 그 턱 높이에서 멎으므로 target 기준으로 판정한다.
-      const rest = FLAP_MAX * ridgeAt(phaseOf(wheel.rot, cell)).h;
-      if (
-        wheel.done &&
-        Math.abs(flap - rest) < FLAP_SETTLED &&
-        Math.abs(flapVel) < FLAP_SETTLED_VEL
-      ) {
-        rafRef.current = null;
-        vibrate(VIBE_RESULT); // 결과 확정 — 두 번 울린다
-        setResult(options[sectorAt(wheel.rot, count)]);
-        setIsSpinning(false);
-        return;
-      }
-
-      rafRef.current = requestAnimationFrame(step);
-    };
-
-    rafRef.current = requestAnimationFrame(step);
+    setPointed(null);
   };
 
   const addOption = () => {
-    const label = inputValue.trim();
-    if (!label || options.length >= MAX_OPTIONS || isSpinning) return;
-
-    // 기본 옵션 2개는 새로 추가하지 않고 이름만 덮어쓴다.
-    // 섞으면 순서가 바뀌므로 자리가 아니라 표시(isPlaceholder)로 찾는다.
-    const placeholder = options.find((opt) => opt.isPlaceholder);
-    if (placeholder) {
-      setOptions(
-        options.map((opt) =>
-          opt === placeholder ? { id: opt.id, label, color: opt.color } : opt
-        )
-      );
-    } else {
-      setOptions([
-        ...options,
-        { id: Date.now(), label, color: nextColor(options) },
-      ]);
-    }
-
+    const name = inputValue.trim();
+    if (!name || isFull || spinning) return;
+    change(addName(entries, name));
     setInputValue("");
-    rotationRef.current = 0;
-    flapRef.current = 0;
-    setResult(null);
     inputRef.current?.focus();
   };
 
-  const removeOption = (id: number) => {
-    if (options.length <= 2) {
-      alert("최소 2개의 옵션이 필요합니다!");
-      return;
+  const start = () => {
+    timersRef.current.forEach(clearTimeout);
+    timersRef.current = [];
+    inputRef.current?.blur(); // 휴대폰 키보드가 원판을 가리지 않게
+    setSpinning(true);
+    setResult(null);
+  };
+
+  const stop = (index: number) => {
+    const entry = active[index];
+    if (!entry) return;
+    setSpinning(false);
+    setResult({ id: entry.id, name: entry.name, color: colorAt(index, active.length) });
+    vibrate(VIBE_RESULT);
+
+    const area = rootRef.current?.getBoundingClientRect();
+    if (!area) return;
+    for (let i = 0; i < 9; i++) {
+      timersRef.current.push(
+        window.setTimeout(() => {
+          const x = area.left + area.width * (i === 0 ? 0.5 : 0.1 + Math.random() * 0.8);
+          const y = area.top + area.height * (i === 0 ? 0.2 : 0.08 + Math.random() * 0.5);
+          burstRef.current?.burst(x, y, PARTY[i % PARTY.length], i === 0 ? 60 : 34, 360, 1.1);
+          burstRef.current?.ring(x, y, PARTY[(i + 1) % PARTY.length], 280);
+        }, i * 170)
+      );
     }
-    setOptions(options.filter((opt) => opt.id !== id));
-    rotationRef.current = 0;
-    flapRef.current = 0;
-    if (result && result.id === id) setResult(null);
   };
 
-  const resetOptions = () => {
-    setOptions(defaultOptions);
-    setResult(null);
-    rotationRef.current = 0;
-    flapRef.current = 0;
+  const dropAndSpin = () => {
+    if (!result || active.length < 3) return;
+    spinNextRef.current = true;
+    change(entries.map((e) => (e.id === result.id ? { ...e, out: true } : e)));
   };
 
-  const shuffleOptions = () => {
-    if (isSpinning || options.length === 0) return;
-
-    setOptions(shuffle(options));
-    setResult(null);
-    rotationRef.current = 0;
-    flapRef.current = 0;
-  };
+  const sign: Sign | null = spinning ? pointed : result;
+  const head = box ? Math.min(170, box.top) : 0; // 이름이 크게 나오는 자리의 높이
+  const hub = box ? Math.max(48, box.r * 0.46) : 0;
 
   return (
     <GameLayout title="돌려돌림판">
-      <div className="flex flex-col h-full gap-4 pt-2 pb-4">
-        <div className="flex items-center justify-center">
-          {/* 폭과 높이 양쪽에 걸린다.
-              - w-full        : 좁은 화면에서는 열 폭을 따라간다
-              - 26rem         : 넓은 화면 상한. 앱 열(28rem)에서 GameLayout 의 p-4 를 뺀 폭 전체를 쓴다
-              - 100dvh-27rem  : 원판 말고 나머지(헤더·입력·버튼·목록·결과배너·여백)가 약 27rem 이라
-                                남는 높이를 넘지 않게 해 세로 스크롤 없이 한 화면에 담는다.
-                                결과배너를 얇게(py-2.5/text-xl) 줄여 그만큼 원판에 넘긴 값이다 */}
-          <div className="relative aspect-square w-full max-w-[min(26rem,calc(100dvh_-_27rem))]">
-            {/* 화살표(플래퍼). 축은 원판 위에 떠 있고, 끝만 얇은 띠에 걸친다.
-                띠 폭이 지름의 3% 뿐이라 끝이 그보다 더 들어가면 색칸을 가린다.
-                전체 높이 32px(축 10 − 겹침 4 + 촉 26), 26px 끌어올려 끝이 가장자리에서 6px 안쪽.
-                원판 지름이 곧 컨테이너 폭이라 6px 는 viewBox 로 4.3(넓은 화면)~6.9(좁은 화면)
-                — 어느 쪽이든 띠 폭 9 안에 남는다. */}
-            <div className="absolute left-1/2 top-0 z-10 -translate-x-1/2 -translate-y-[26px]">
-              <div ref={pointerRef} className="origin-top will-change-transform">
-                <div className="mx-auto h-2.5 w-2.5 rounded-full bg-red-600 shadow" />
-                <div className="-mt-1 h-0 w-0 border-l-[10px] border-l-transparent border-r-[10px] border-r-transparent border-t-[26px] border-t-red-500 drop-shadow-lg" />
-              </div>
+      <div ref={rootRef} className="relative -m-4 h-[calc(100dvh-3rem)] overflow-hidden">
+        <CarnivalWheel
+          ref={wheelRef}
+          names={active.map((e) => e.name)}
+          bottom={panelHeight}
+          onBox={setBox}
+          onStart={start}
+          onPass={(i) => setPointed(active[i] ? { name: active[i].name, color: colorAt(i, active.length) } : null)}
+          onStop={stop}
+        />
+        <BurstCanvas ref={burstRef} gravity={260} />
+
+        {box && (
+          <>
+            {/* 지금 가리키는 이름. 멀리서도 보이게 크게 */}
+            <div
+              className="pointer-events-none absolute inset-x-0 z-10 flex items-center justify-center px-3"
+              style={{ top: box.top - head, height: head }}
+            >
+              {sign ? (
+                <p
+                  key={result ? "win" : "pass"}
+                  className={`max-w-full truncate rounded-2xl px-5 py-1 text-center font-black leading-tight text-white shadow-lg ${
+                    result ? "animate-bounce-in ring-4 ring-yellow-400" : ""
+                  }`}
+                  style={{
+                    backgroundColor: sign.color,
+                    fontSize: Math.min(head * (result ? 0.52 : 0.44), (box.width * 0.8) / Math.max(1, sign.name.length)),
+                  }}
+                >
+                  {sign.name}
+                </p>
+              ) : (
+                <p className="text-center text-sm text-slate-400">START를 누르거나 판을 휙 돌려 보세요</p>
+              )}
             </div>
 
-            {/* overflow-hidden 필수:
-                svg 는 정사각형 상자인데 rotate 를 걸면 회전한 상자의 외접 사각형이 √2 배(최대 +41%)로 커진다.
-                transform 은 스크롤 오버플로에 그대로 잡히므로, 클리핑하지 않으면 돌리는 동안
-                GameLayout 의 overflow-auto 가 이를 감지해 가로 스크롤바가 생긴다.
-                원판은 정사각형에 내접한 원이라 잘려 나가는 네 귀퉁이는 모두 투명 영역이다.
-                화살표는 이 div 바깥(형제)에 있으므로 위로 삐져나온 축이 잘리지 않는다. */}
-            <div className="relative h-full w-full overflow-hidden">
-              <svg
-                ref={wheelRef}
-                width="100%"
-                height="100%"
-                viewBox="0 0 300 300"
-                className="will-change-transform"
-              >
-                {/* 띠 바탕. 칸 사이 홈, 띠~색칸 사이 테, 그리고 칸보다 1 큰 만큼이
-                    원판 외곽선으로 드러난다. */}
-                <circle cx={CENTER} cy={CENTER} r={BAND_RING} fill={BAND_GROOVE} />
-
-                {/* 칸칸이 띠 — 화살표가 여기 턱에 걸린다.
-                    같은 색으로 윤곽선을 둘러 얇은 띠에서도 칸 하나하나가 또렷하게 끊긴다. */}
-                {Array.from({ length: cellCount }, (_, k) => (
-                  <path
-                    key={`cell-${k}`}
-                    d={cellPath(k, cellCount)}
-                    fill={k % 2 === 0 ? BAND_LIGHT : BAND_DARK}
-                    stroke={BAND_GROOVE}
-                    strokeWidth={CELL_EDGE}
-                  />
-                ))}
-
-                {/* 색칸. 칸 사이 구분선(stroke)은 두지 않는다. */}
-                {options.map((option, index) => {
-                  const { x, y, angle } = textPosition(index, options.length);
-                  const label = layoutLabel(
-                    option.label, options.length, SECTOR_RADIUS, LABEL_RADIUS
-                  );
-                  return (
-                    <g key={option.id}>
-                      <path d={sectorPath(index, options.length)} fill={option.color} />
-                      <g transform={`rotate(${angle} ${x} ${y})`}>
-                        {label.lines.map((line, i) => (
-                          <text
-                            key={i}
-                            x={x}
-                            y={y + line.offset}
-                            textAnchor="middle"
-                            dominantBaseline="middle"
-                            fill="white"
-                            fontWeight="bold"
-                            fontSize={label.size}
-                            className="select-none"
-                          >
-                            {line.text}
-                          </text>
-                        ))}
-                      </g>
-                    </g>
-                  );
-                })}
-              </svg>
-
-              {/* 지름은 80px 이되 원판의 40% 를 넘지 않는다. 세로가 짧은 화면에서 이름을 가리지 않게 한다.
-                  안쪽 글자는 버튼 폭(cqw)을 따라 함께 줄어든다. */}
+            {!spinning && (
               <button
-                onClick={spin}
-                disabled={isSpinning || options.length === 0}
-                className={`
-                  absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2
-                  w-[min(5rem,40%)] aspect-square [container-type:inline-size] rounded-full z-20 shadow-lg
-                  flex flex-col items-center justify-center
-                  font-bold text-sm
-                  transition-all duration-200
-                  ${isSpinning || options.length === 0
-                    ? "bg-slate-700 text-strong cursor-not-allowed opacity-70"
-                    : "text-white bg-gradient-to-br from-green-600 to-green-700 hover:from-green-500 hover:to-green-600 hover:scale-110 cursor-pointer active:scale-95"
-                  }
-                `}
+                onClick={() => wheelRef.current?.spin()}
+                disabled={!canSpin}
+                className={`absolute z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full bg-gradient-to-br from-green-600 to-green-700 font-bold text-white shadow-lg transition active:scale-95 disabled:opacity-50 ${
+                  result ? "animate-start-back" : ""
+                }`}
+                style={{ left: box.cx, top: box.cy, width: hub, height: hub, fontSize: hub * 0.17 }}
               >
-                {isSpinning ? (
-                  <LoaderCircle className="w-[45%] h-[45%] animate-spin" strokeWidth={2.5} aria-label="돌아가는 중" />
-                ) : (
-                  <>
-                    <span className="text-[length:min(1.25rem,25cqw)] leading-[1.4]">▶</span>
-                    <span className="text-[length:clamp(9px,15cqw,0.75rem)] leading-[1.33] mt-0.5">START</span>
-                  </>
-                )}
+                <span className="text-[1.7em] leading-tight">▶</span>
+                START
               </button>
-            </div>
-          </div>
-        </div>
-
-        {/* 결과 배너 — 원판에 자리를 넘기려고 얇게 잡았다 (py-2.5 + text-xl) */}
-        {result && !isSpinning && (
-          <div
-            className="text-xl font-bold text-center py-2.5 px-6 rounded-lg animate-bounce mx-4"
-            style={{ backgroundColor: result.color, color: "white" }}
-          >
-            🎉 {result.label} 🎉
-          </div>
+            )}
+          </>
         )}
+        <p className="sr-only" aria-live="polite">{result ? `${result.name} 당첨` : ""}</p>
 
-        <div className="space-y-4 px-4">
+        {/* 이름 입력과 목록. 도는 동안에는 원판이 커지며 이 자리까지 내려온다 */}
+        <div
+          ref={panelRef}
+          className={`absolute inset-x-0 bottom-0 z-10 space-y-2.5 px-4 pb-4 pt-2 transition-opacity duration-300 ${
+            spinning ? "pointer-events-none opacity-0" : ""
+          }`}
+          inert={spinning}
+        >
           <div className="flex gap-2">
             <input
               type="text"
               ref={inputRef}
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
-              onKeyPress={(e) => e.key === "Enter" && addOption()}
-              placeholder={`옵션 추가 (최대 ${MAX_OPTIONS}개)`}
-              maxLength={20}
-              disabled={isSpinning || options.length >= MAX_OPTIONS}
-              // min-w-0: input 은 기본 min-content 폭(size=20, 약 200px)을 가져
-              // flex-1 만으로는 그 아래로 줄어들지 않는다. 없으면 좁은 화면에서 행이 넘친다.
-              className="min-w-0 flex-1 px-4 py-3 bg-slate-800 text-strong rounded-lg placeholder-slate-500 disabled:opacity-50 text-base"
+              onKeyDown={(e) => {
+                // 한글 조합을 끝내는 Enter 는 넘긴다. 그대로 받으면 마지막 글자가 한 번 더 들어간다
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) addOption();
+              }}
+              placeholder={`옵션 추가 (최대 ${MAX_ENTRIES}개)`}
+              aria-label="옵션 이름"
+              maxLength={MAX_NAME}
+              disabled={isFull}
+              className="min-w-0 flex-1 rounded-lg bg-slate-800 px-4 py-3 text-base text-strong placeholder-slate-500 disabled:opacity-50"
             />
             <button
-              // onMouseDown preventDefault: 버튼을 눌러도 input 이 포커스를 잃지 않는다(모바일 키보드 유지)
+              // 버튼을 눌러도 입력칸이 포커스를 잃지 않는다(모바일 키보드 유지)
               onMouseDown={(e) => e.preventDefault()}
               onClick={addOption}
-              disabled={isSpinning || options.length >= MAX_OPTIONS || !inputValue.trim()}
-              className="shrink-0 px-5 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-base font-semibold"
+              disabled={isFull || !inputValue.trim()}
+              className="shrink-0 rounded-lg bg-blue-600 px-5 py-3 text-base font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               추가
             </button>
           </div>
 
           <div className="flex gap-2">
+            {result && active.length >= 3 && (
+              <button
+                onClick={dropAndSpin}
+                className="flex min-w-0 flex-[2] justify-center rounded-lg bg-orange-600 px-3 py-3 font-semibold text-white transition active:scale-95"
+              >
+                <span className="truncate">{result.name}</span>
+                <span className="shrink-0">&nbsp;빼고 돌리기</span>
+              </button>
+            )}
             <button
-              onClick={shuffleOptions}
-              disabled={isSpinning || options.length < 2}
-              className="flex-1 px-4 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-base font-semibold"
+              onClick={() => change(shuffle(entries))}
+              disabled={!canSpin}
+              className="flex-1 whitespace-nowrap rounded-lg bg-purple-600 px-2 py-3 text-base font-semibold text-white transition-colors hover:bg-purple-700 disabled:opacity-50"
             >
               🔀 섞기
             </button>
             <button
-              onClick={resetOptions}
-              disabled={isSpinning}
-              className="flex-1 px-4 py-3 bg-slate-700 hover:bg-slate-600 text-strong rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-base font-semibold"
+              onClick={() => change(defaultEntries())}
+              className="flex-1 whitespace-nowrap rounded-lg bg-slate-700 px-2 py-3 text-base font-semibold text-strong transition-colors hover:bg-slate-600"
             >
               리셋
             </button>
           </div>
 
-          {/* 어차피 안에서 스크롤되므로 높이를 낮게 잡아 원판 쪽에 자리를 넘긴다 */}
-          <div className="max-h-32 overflow-y-auto space-y-1.5">
-            {options.map((option) => (
-              <div
-                key={option.id}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg"
-                style={{ backgroundColor: option.color + "40" }}
-              >
+          {/* 이름 수에 따라 원판 크기가 바뀌지 않도록 높이를 고정한다 */}
+          <div ref={listRef} className="h-[clamp(4.75rem,16dvh,8rem)] space-y-1.5 overflow-y-auto">
+            {entries.map((entry) => {
+              const at = active.indexOf(entry);
+              const color = at < 0 ? "#71717a" : colorAt(at, active.length);
+              return (
                 <div
-                  className="w-4 h-4 rounded-full flex-shrink-0"
-                  style={{ backgroundColor: option.color }}
-                ></div>
-                <span className="flex-1 text-strong text-sm font-medium">{option.label}</span>
-                <button
-                  onClick={() => removeOption(option.id)}
-                  disabled={isSpinning || options.length <= 2}
-                  className="text-red-400 hover:text-red-300 text-base font-bold disabled:opacity-50 transition-colors w-7 h-7 flex items-center justify-center"
+                  key={entry.id}
+                  className="flex items-center gap-2 rounded-lg px-3 py-1.5"
+                  style={{ backgroundColor: `${color}40` }}
                 >
-                  ✕
-                </button>
-              </div>
-            ))}
+                  <span className="h-4 w-4 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                  <span
+                    className={`min-w-0 flex-1 truncate text-sm font-medium ${
+                      entry.out ? "text-slate-500 line-through" : "text-strong"
+                    }`}
+                  >
+                    {entry.name}
+                  </span>
+                  {entry.out && (
+                    <button
+                      onClick={() => change(entries.map((e) => (e === entry ? { ...e, out: false } : e)))}
+                      className="shrink-0 rounded-md bg-slate-700 px-2 py-1 text-xs font-semibold text-strong"
+                    >
+                      다시 넣기
+                    </button>
+                  )}
+                  <button
+                    onClick={() => change(entries.filter((e) => e !== entry))}
+                    disabled={entries.length <= 2 || (!entry.out && active.length <= 2)}
+                    aria-label={`${entry.name} 지우기`}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center text-base font-bold text-red-400 transition-colors hover:text-red-300 disabled:opacity-50"
+                  >
+                    ✕
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

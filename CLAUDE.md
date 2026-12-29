@@ -146,7 +146,7 @@ npm run preview  # 빌드 결과 실행
 
 | 파일 | 주의 |
 |---|---|
-| `RoulettePage.tsx` | 자주 쓰는 사용자가 있음. 화면이나 도는 느낌이 바뀌는 수정은 먼저 알림. `stepWheel`은 미리 계산과 화면이 함께 쓰므로 고정 간격(`FIXED_DT`)을 유지 |
+| `RoulettePage.tsx`, `components/roulette/` | 자주 쓰는 사용자가 있음. 화면, 이름 넣는 방식, 도는 느낌이 바뀌는 수정은 먼저 알림. `wheel.ts`의 `stepWheel`은 미리 계산과 화면이 함께 쓰므로 고정 간격(`FIXED_DT`)을 유지 |
 | `SudokuPage.tsx`, `CatSudokuPage.tsx`, `NumberGamePage.tsx` | `GameLayout` return이 여러 곳. 함께 확인 |
 | `index.html` | 테마 초기화 키는 `src/lib/theme.ts`, 배경색은 `src/index.css`와 일치해야 함 |
 | `deploy.yml` | `VITE_*` 이름을 바꾸면 함께 수정 |

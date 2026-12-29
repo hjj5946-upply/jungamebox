@@ -96,7 +96,7 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 | GSAP | 사다리(`components/ladder/`), `PixelDrift` |
 | planck-js | 주사위, 로또, 핀볼, 제비뽑기 |
 | Canvas | 로또, 핀볼, 사다리, 제비뽑기, `Confetti` |
-| 자체 물리 + rAF | 돌려돌림판 |
+| 자체 물리 + Canvas | 돌려돌림판(`components/roulette/`) |
 | CSS 키프레임 | `bounceIn`, `memoryTimeBar`, `scrollArrow` |
 
 주사위, 로또, 핀볼, 제비뽑기는 고정 시간 간격으로 물리를 계산해 화면 주사율에 영향을 받지 않습니다. 새 물리 연출을 만들 때는 이 방식을 따르세요.

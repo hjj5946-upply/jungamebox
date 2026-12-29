@@ -42,7 +42,7 @@ JJang Games는 설치와 로그인 없이 브라우저에서 바로 즐기는 �
 | CSS 번들 | 118KB(gzip 26KB) |
 | 폰트 | 92조각. 화면에 쓰인 글자 조각만 다운로드 |
 
-줄 수가 큰 페이지는 `CatSudokuPage`(1,432), `DicePage`(869), `LottoPage`(807), `RoulettePage`(600)입니다.
+줄 수가 큰 페이지는 `CatSudokuPage`(1,533), `DicePage`(1,041), `LottoPage`(980)입니다.
 
 ## 권리 정보
 
