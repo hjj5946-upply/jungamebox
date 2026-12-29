@@ -10,16 +10,12 @@ import swordImg from "../assets/sword.webp";
 import timingImg from "../assets/timing.webp";
 import korlangImg from "../assets/korlang.webp";
 import ladderImg from "../assets/ladder.webp";
-// import telepathyImg from "../assets/telepathy.webp";
 // import liarImg from "../assets/liar.webp";
 import memoryImg from "../assets/memory.webp";
 import colorImg from "../assets/color.webp";
-// import versusImg from "../assets/versus.webp";
 import pinballImg from "../assets/pinball.webp";
 import reflexesImg from "../assets/reflexes.webp";
-// import moleImg from "../assets/mole.webp";
 import mathImg from "../assets/math.webp";
-// import puzzleImg from "../assets/puzzle.webp";
 import sudokuImg from "../assets/sudoku.webp";
 
 export type GameMeta = {
@@ -65,10 +61,4 @@ export const GAME_LIST: GameMeta[] = [
   //
   // 라우트·구현 있음 → 주석만 풀면 바로 동작:
   // { id: "liar", name: "라이어게임", path: "/games/liar", image: liarImg },
-  //
-  // 이미지 자산만 있고 구현 없음 → 풀면 깨짐:
-  // { id: "telepathy", name: "개발중..", path: "/games/telepathy", image: telepathyImg, imageSize: "large" }, //초성텔레파시
-  // { id: "mole", name: "개발중..", path: "/games/mole", image: moleImg }, //두더지
-  // { id: "puzzle", name: "개발중..", path: "/games/puzzle", image: puzzleImg }, //2048퍼즐
-  // { id: "versus", name: "개발중..", path: "/games/versus", image: versusImg },
 ]

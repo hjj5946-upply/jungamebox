@@ -140,7 +140,7 @@ npm run preview  # 빌드 결과 실행
 
 ### 숨긴 게임 노출
 
-`liar`는 버그 없이 잠시 숨긴 상태라 바로 노출할 수 있습니다(2026-12-23). `games.ts`의 import와 항목 주석을 함께 풀고 `sitemap.xml`에 추가합니다. `telepathy`, `mole`, `puzzle`, `versus`는 이미지만 있으므로 노출하지 않습니다.
+`liar`는 버그 없이 잠시 숨긴 상태라 바로 노출할 수 있습니다(2026-12-23). `games.ts`의 import와 항목 주석을 함께 풀고 `sitemap.xml`에 추가합니다.
 
 ## 주의할 파일
 

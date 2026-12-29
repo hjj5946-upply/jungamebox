@@ -510,12 +510,14 @@ export default function RoulettePage() {
                 })}
               </svg>
 
+              {/* 지름은 80px 이되 원판의 40% 를 넘지 않는다. 세로가 짧은 화면에서 이름을 가리지 않게 한다.
+                  안쪽 글자는 버튼 폭(cqw)을 따라 함께 줄어든다. */}
               <button
                 onClick={spin}
                 disabled={isSpinning || options.length === 0}
                 className={`
                   absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2
-                  w-20 h-20 rounded-full z-20 shadow-lg
+                  w-[min(5rem,40%)] aspect-square [container-type:inline-size] rounded-full z-20 shadow-lg
                   flex flex-col items-center justify-center
                   font-bold text-sm
                   transition-all duration-200
@@ -526,11 +528,11 @@ export default function RoulettePage() {
                 `}
               >
                 {isSpinning ? (
-                  <LoaderCircle className="w-9 h-9 animate-spin" strokeWidth={2.5} aria-label="돌아가는 중" />
+                  <LoaderCircle className="w-[45%] h-[45%] animate-spin" strokeWidth={2.5} aria-label="돌아가는 중" />
                 ) : (
                   <>
-                    <span className="text-xl">▶</span>
-                    <span className="text-xs mt-0.5">START</span>
+                    <span className="text-[length:min(1.25rem,25cqw)] leading-[1.4]">▶</span>
+                    <span className="text-[length:clamp(9px,15cqw,0.75rem)] leading-[1.33] mt-0.5">START</span>
                   </>
                 )}
               </button>
