@@ -11,12 +11,14 @@ export type LeaderboardRow = {
 type LeaderboardPanelProps = {
   title: string;
   recordColor: string;
+  /** 순위를 매기는 기준 안내 */
+  note?: string;
   /** 렌더마다 새로 만들지 않은 함수를 넘긴다(바뀌면 다시 조회한다) */
   fetchRows: () => Promise<LeaderboardRow[]>;
 };
 
 /** 상위 10위 랭킹 패널. 게임별 패널이 제목과 기록 형식만 정해서 쓴다. */
-export default function LeaderboardPanel({ title, recordColor, fetchRows }: LeaderboardPanelProps) {
+export default function LeaderboardPanel({ title, recordColor, note = "값이 작을수록 빠른 기록입니다", fetchRows }: LeaderboardPanelProps) {
   const [rows, setRows] = useState<LeaderboardRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -42,7 +44,7 @@ export default function LeaderboardPanel({ title, recordColor, fetchRows }: Lead
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-semibold">🏆 {title}</h3>
         <span className="text-[11px] text-slate-400">
-          값이 작을수록 빠른 기록입니다
+          {note}
         </span>
       </div>
 

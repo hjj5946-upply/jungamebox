@@ -40,7 +40,7 @@
 |---|---|
 | title, description, canonical, OG, Twitter, JSON-LD | 화면마다 다름. 내용은 `src/data/seo.ts`, 하는 방법 안내는 `src/data/seoGuide.ts` |
 | 주소별 HTML | 빌드할 때 `vite.config.ts`의 `seoPages`가 `dist/games/dice.html`처럼 만듦. GitHub Pages가 200으로 응답 |
-| `sitemap.xml` | 빌드할 때 `seo.ts`로 만듦. 홈, 노출 게임 20종, 약관(22개 URL). `public/`에는 두지 않음 |
+| `sitemap.xml` | 빌드할 때 `seo.ts`로 만듦. 홈, 노출 게임 22종, 약관(24개 URL). `public/`에는 두지 않음 |
 | `robots.txt`, 검색엔진 소유 확인 | 있음 |
 | 아이콘 | `favicon.svg/png/ico`, `apple-touch-icon.png`, `icon-192/512.png` 모두 있음 |
 | `manifest.json` | 있음. 서비스 워커가 없어 오프라인에서는 동작하지 않음 |

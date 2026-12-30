@@ -2,7 +2,7 @@
 
 이 저장소에서 작업할 때 지켜야 할 규칙입니다. 소개는 `README.md`, 상세 설명은 `docs/`에 있습니다.
 
-**JJang Games** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 20종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 2종에만 씁니다.
+**JJang Games** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 22종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 3종에만 씁니다.
 
 | 필요한 정보 | 문서 |
 |---|---|
@@ -46,7 +46,7 @@ npm run preview  # 빌드 결과 실행
 
 ### Supabase
 
-- 페이지에서 직접 호출하지 않고 `src/lib/reflex.ts`, `speedrun.ts`를 거칩니다.
+- 페이지에서 직접 호출하지 않고 `src/lib/reflex.ts`, `speedrun.ts`, `tower.ts`를 거칩니다.
 - **DB 실패가 게임을 막으면 안 됩니다.** `console.error`를 남기고 빈 값을 반환합니다.
 - 닉네임 규칙은 `src/lib/nickname.ts`에 있습니다. 비속어는 화면에서만 막기로 정했습니다(2026-12-23). 길이나 글자 종류를 바꾸면 DB 함수도 함께 고칩니다.
 

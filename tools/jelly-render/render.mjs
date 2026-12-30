@@ -1,7 +1,7 @@
-// 젤리공장 그림을 3D(광선 행진 셰이더)로 렌더링해 WebP 로 저장한다. Chrome 이 필요하다.
+// 젤리키우기 그림을 3D(광선 행진 셰이더)로 렌더링해 WebP 로 저장한다. Chrome 이 필요하다.
 //   node tools/jelly-render/render.mjs hero            주인공 전체
 //   node tools/jelly-render/render.mjs machine '^m3$'  기계 하나
-// 목록: hero, machine, misc(동전·캡슐·케이크 등), dex(도감), tile(홈 타일)
+// 목록: hero, machine, misc(동전·캡슐·케이크 등), dex(도감), tile(홈 타일: 젤리, 벽돌, 탑)
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -57,7 +57,7 @@ const u=cv.toDataURL('image/webp',q);g.getExtension('WEBGL_lose_context').loseCo
     const source = base.replace("//SCENE", () => `void scene(vec3 p,inout H h){${item.scene}}`);
     const size = item.w ?? 384;
     const url = await run(`R(${JSON.stringify(source)},${size},${item.h ?? size},${JSON.stringify(item.view)},${item.q ?? 0.88})`);
-    const file = item.name === "tile" ? "jelly.webp" : `factory/${item.name}.webp`;
+    const file = item.file ?? `factory/${item.name}.webp`;
     writeFileSync(join(here, "../../src/assets", file), Buffer.from(url.split(",")[1], "base64"));
     console.log(file);
   }

@@ -223,7 +223,7 @@ export default function JellyFactoryPage() {
   };
 
   return (
-    <GameLayout title="젤리공장">
+    <GameLayout title="젤리키우기">
       {/* 4rem = 상단바(3rem) + 위 여백(1rem). 무대와 탭은 고정하고 목록만 스크롤한다 */}
       <div className="relative -mb-4 flex h-[calc(100dvh-4rem)] min-h-[29rem] flex-col">
         <p className="relative z-10 flex items-center justify-center gap-1.5 whitespace-nowrap text-[clamp(1.6rem,8.4vw,2.2rem)] font-extrabold leading-tight tabular-nums text-strong">

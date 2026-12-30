@@ -29,6 +29,8 @@ const SudokuPage = lazy(() => import("./pages/SudokuPage"));
 const LadderPage = lazy(() => import("./pages/LadderPage"));
 const CatSudokuPage = lazy(() => import("./pages/CatSudokuPage"));
 const JellyFactoryPage = lazy(() => import("./pages/JellyFactoryPage"));
+const BrickPage = lazy(() => import("./pages/BrickPage"));
+const TowerPage = lazy(() => import("./pages/TowerPage"));
 
 export default function App() {
   return (
@@ -80,6 +82,8 @@ export default function App() {
                   <Route path="/games/ladder" element={<LadderPage />} />
                   <Route path="/games/catsudoku" element={<CatSudokuPage />} />
                   <Route path="/games/jelly" element={<JellyFactoryPage />} />
+                  <Route path="/games/brick" element={<BrickPage />} />
+                  <Route path="/games/tower" element={<TowerPage />} />
 
                   <Route path="/terms" element={<Terms />} />
 

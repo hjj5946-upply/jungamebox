@@ -24,7 +24,7 @@ src/
   components/                  공용 컴포넌트
     PixelDrift.tsx             배경 픽셀 장식
     Logo.tsx, LogoMark.tsx     mainlogo.svg에서 만든 인라인 SVG
-    LeaderboardPanel.tsx       랭킹 패널 공용. Reflex/Speed 패널이 사용
+    LeaderboardPanel.tsx       랭킹 패널 공용. Reflex/Speed/Tower 패널이 사용
     BurstCanvas.tsx            화면 위에 불꽃을 터뜨리는 투명 캔버스. 주사위, 빙고, 1 to 48이 사용
     Notice.tsx                 안내 화면(없는 주소, 오류)
     ErrorBoundary.tsx          화면 오류 처리
@@ -38,6 +38,7 @@ src/
   lib/                         Supabase, 닉네임 검증, 테마, 이벤트 시각, 셔플, 진동, 물리, 네온 효과
   assets/                      import해서 쓰는 이미지
 supabase/speed_scores.sql      1 to 48 랭킹 스키마
+supabase/tower_scores.sql      탑 쌓기 랭킹 스키마
 ```
 
 ## 앱 셸과 레이아웃
@@ -78,7 +79,9 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 | localStorage | `jgb-speed-best` | 1 to 48 내 최고 기록과 번호별 시각(ms) |
 | localStorage | `jgb-reading-best` | 나도아나운서 난이도별 최고 시청률 |
 | localStorage | `jgb-forge-save` | 무기강화하기 진행 상황(단계, 골드, 최고 단계, 기록, 파괴 여부) |
-| localStorage | `jgb-jelly-factory` | 젤리공장 진행 상황 전체(돈, 기계, 레벨, 진화, 사탕, 별, 연구, 도감, 미션, 마지막 계산 시각) |
+| localStorage | `jgb-jelly-factory` | 젤리키우기 진행 상황 전체(돈, 기계, 레벨, 진화, 사탕, 별, 연구, 도감, 미션, 마지막 계산 시각) |
+| localStorage | `jgb-brick-save` | 벽돌깨기 하던 판(라운드, 공, 벽돌, 능력)과 최고 라운드 |
+| localStorage | `jgb-tower-best`, `jgb-tower-nickname` | 탑 쌓기 최고 층, 랭킹에 마지막으로 쓴 닉네임 |
 
 ## 테마
 

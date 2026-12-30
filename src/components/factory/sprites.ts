@@ -1,4 +1,4 @@
-/** 젤리공장 그림. 3D 로 렌더링해 둔 이미지를 발끝 기준으로 그린다 */
+/** 젤리키우기 그림. 3D 로 렌더링해 둔 이미지를 발끝 기준으로 그린다 */
 
 const FILES = import.meta.glob<string>("../../assets/factory/*.webp", { eager: true, import: "default", query: "?no-inline" });
 
