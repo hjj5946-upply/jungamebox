@@ -1,0 +1,2 @@
+import {heroes} from "./heroes.mjs";
+export default [{name:"tile",w:512,q:.9,view:[0.02,1.0,1.18,0],scene:heroes[0].replace("add(h,pudding(p),0,hex(0xff5a78));","{float d=pudding(p);h=H(d,0,hex(0xff5a78));face(h,p,vec2(0,.62),1.15);}")+"{vec3 q=p-vec3(.78,.38,.75);q.yz*=rot(-.2);q.xz*=rot(.35);q/=.42;float d=cyl(q.xzy,.95,.14,.06);d=max(d,-cyl(q.xzy-vec3(0,.14,0),.72,.04,.02));add(h,d*.42,2,hex(0xffb92a));add(h,extr(star2(q.xy,.52,.5),q.z,.15,.03)*.42,2,hex(0xffe08a));}"}]

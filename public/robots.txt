@@ -1,4 +1,6 @@
+# 모든 검색엔진 허용(Googlebot, 네이버 Yeti, Daumoa, Bingbot 등)
 User-agent: *
 Allow: /
 
+# 빌드할 때 vite.config.ts 가 만든다
 Sitemap: https://jun-gamebox.com/sitemap.xml

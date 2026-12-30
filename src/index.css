@@ -219,6 +219,30 @@ html {
   animation: forgePop 0.28s ease-out;
 }
 
+/* 젤리공장 — 빛나는 연출이 끝나는 순간 새 이름이 튀어나온다 */
+.animate-evolve-name {
+  animation: forgePop 0.35s ease-out 1.9s both;
+}
+
+/* 젤리공장 — 열리기 직전의 캡슐이 들썩인다 */
+@keyframes capsule {
+  0%,
+  100% {
+    transform: rotate(-9deg);
+  }
+  25%,
+  75% {
+    transform: translateY(-6%) rotate(0deg);
+  }
+  50% {
+    transform: rotate(9deg);
+  }
+}
+
+.animate-capsule {
+  animation: capsule 0.3s ease-in-out infinite;
+}
+
 /* 1빠정하기 — 새 중계 멘트가 옆에서 밀고 들어온다 */
 @keyframes commentIn {
   from {

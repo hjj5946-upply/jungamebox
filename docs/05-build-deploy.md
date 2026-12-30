@@ -30,7 +30,7 @@
 4. `dist/index.html`을 `dist/404.html`로 복사
 5. GitHub Pages에 배포
 
-4번이 있어야 `/games/dice` 같은 주소로 직접 들어오거나 새로고침해도 앱이 열립니다. 이때 서버의 HTTP 상태 코드는 404이므로 검색엔진이 하위 페이지를 색인하지 않을 수 있습니다. 확실히 하려면 라우트별 사전 렌더링이 필요합니다.
+검색에 올리는 화면은 주소별 HTML이 있어 바로 열립니다(아래 SEO 참고). 숨긴 게임처럼 목록에 없는 주소는 4번 덕분에 앱이 열리지만 HTTP 상태 코드는 404이고 검색에 올라가지 않습니다.
 
 `vite.config.ts`의 `base: '/'`는 커스텀 도메인 기준입니다.
 
@@ -38,12 +38,13 @@
 
 | 항목 | 상태 |
 |---|---|
-| title, description, canonical, OG, Twitter, JSON-LD | `index.html`에 한 벌. 모든 라우트가 같은 값을 사용 |
-| `sitemap.xml` | 홈, 노출 게임 19종, 약관(21개 URL) |
+| title, description, canonical, OG, Twitter, JSON-LD | 화면마다 다름. 내용은 `src/data/seo.ts`, 하는 방법 안내는 `src/data/seoGuide.ts` |
+| 주소별 HTML | 빌드할 때 `vite.config.ts`의 `seoPages`가 `dist/games/dice.html`처럼 만듦. GitHub Pages가 200으로 응답 |
+| `sitemap.xml` | 빌드할 때 `seo.ts`로 만듦. 홈, 노출 게임 20종, 약관(22개 URL). `public/`에는 두지 않음 |
 | `robots.txt`, 검색엔진 소유 확인 | 있음 |
 | 아이콘 | `favicon.svg/png/ico`, `apple-touch-icon.png`, `icon-192/512.png` 모두 있음 |
 | `manifest.json` | 있음. 서비스 워커가 없어 오프라인에서는 동작하지 않음 |
 
 사이트 이름은 `JJang Games`로 통일했습니다(2026-12-23). 도메인과 저장소 이름은 그대로입니다.
 
-도메인을 바꿀 때는 `index.html`, `public/sitemap.xml`, `public/robots.txt`를 함께 수정합니다.
+도메인을 바꿀 때는 `index.html`, `src/data/seo.ts`의 `SITE`, `public/robots.txt`를 함께 수정합니다.

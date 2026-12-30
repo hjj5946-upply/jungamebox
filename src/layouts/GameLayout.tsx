@@ -30,7 +30,7 @@ export default function GameLayout({ children, title }: Props) {
             (래스터 favicon 은 흰색 실루엣이라 라이트 모드 헤더에서 보이지 않았음) */}
         <div className="flex-1 flex min-w-0 items-center justify-center gap-2 text-lg font-semibold text-strong">
           <LogoMark className="h-6 w-auto shrink-0" />
-          <span className="truncate">{title}</span>
+          <h1 className="truncate">{title}</h1>
         </div>
         <div className="w-8"></div> {/* 중앙 정렬용 */}
       </header>

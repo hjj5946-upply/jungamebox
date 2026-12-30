@@ -2,7 +2,7 @@
 
 이 저장소에서 작업할 때 지켜야 할 규칙입니다. 소개는 `README.md`, 상세 설명은 `docs/`에 있습니다.
 
-**JJang Games** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 19종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 2종에만 씁니다.
+**JJang Games** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 20종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 2종에만 씁니다.
 
 | 필요한 정보 | 문서 |
 |---|---|
@@ -126,7 +126,7 @@ npm run preview  # 빌드 결과 실행
 2. `src/App.tsx`: `lazy` import와 `<Route>`
 3. `src/assets/new.webp`: 타일 이미지
 4. `src/data/games.ts`: `GAME_LIST` 항목. 배열 순서가 홈 표시 순서이며 한 줄에 4개. **돌려돌림판은 첫 줄 네 번째 자리에 고정**하고, 게임을 추가·삭제·이동해도 위치를 바꾸지 않음
-5. `public/sitemap.xml`: `https://jun-gamebox.com/games/new`(`#` 없음)
+5. `src/data/seo.ts`와 `seoGuide.ts`: 검색용 제목, 설명, 하는 방법. 주소별 HTML과 `sitemap.xml`은 빌드할 때 여기서 만들어짐
 6. `docs/03-games.md`와 `README.md`: 게임 목록과 개수
 
 ### 콘텐츠만 추가
@@ -140,7 +140,7 @@ npm run preview  # 빌드 결과 실행
 
 ### 숨긴 게임 노출
 
-`liar`는 버그 없이 잠시 숨긴 상태라 바로 노출할 수 있습니다(2026-12-23). `games.ts`의 import와 항목 주석을 함께 풀고 `sitemap.xml`에 추가합니다.
+`liar`는 버그 없이 잠시 숨긴 상태라 바로 노출할 수 있습니다(2026-12-23). `games.ts`의 import와 항목 주석을 함께 풀고 `src/data/seo.ts`와 `seoGuide.ts`에 추가합니다.
 
 ## 주의할 파일
 

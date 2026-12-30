@@ -1,12 +1,14 @@
 {
   "name": "JJang Games",
   "short_name": "JJang Games",
-  "description": "로또, 주사위, 룰렛, 라이어게임 등 다양한 미니게임을 무료로 즐길 수 있는 웹게임 모음!",
+  "description": "돌림판, 사다리타기, 제비뽑기, 무기강화, 젤리공장 등 설치 없이 바로 하는 무료 미니게임 모음",
   "lang": "ko",
+  "id": "/",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f7f8fc",
   "theme_color": "#f7f8fc",
+  "categories": ["games", "entertainment"],
   "icons": [
     {
       "src": "/icon-192.png",

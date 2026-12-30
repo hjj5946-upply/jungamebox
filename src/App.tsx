@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import PixelDrift, { PixelDriftBackdrop } from "./components/PixelDrift";
 import ErrorBoundary from "./components/ErrorBoundary";
+import SeoHead from "./components/SeoHead";
 import HomePage from "./pages/HomePage";
 import NotFoundPage from "./pages/NotFoundPage";
 
@@ -27,6 +28,7 @@ const PinballPage = lazy(() => import("./pages/PinballPage"));
 const SudokuPage = lazy(() => import("./pages/SudokuPage"));
 const LadderPage = lazy(() => import("./pages/LadderPage"));
 const CatSudokuPage = lazy(() => import("./pages/CatSudokuPage"));
+const JellyFactoryPage = lazy(() => import("./pages/JellyFactoryPage"));
 
 export default function App() {
   return (
@@ -51,6 +53,7 @@ export default function App() {
         {/* relative z-10: 위 배경 장식보다 항상 앞에 오도록 */}
         <div className="relative z-10 h-full">
           <BrowserRouter>
+            <SeoHead />
             {/* ErrorBoundary 바깥에 두어야 화면을 옮길 때 다음 게임이 준비될 때까지 이전 화면이 유지된다 */}
             <Suspense fallback={<p className="pt-24 text-center text-sm text-slate-400">불러오는 중…</p>}>
               <ErrorBoundary>
@@ -76,6 +79,7 @@ export default function App() {
                   <Route path="/games/sudoku" element={<SudokuPage />} />
                   <Route path="/games/ladder" element={<LadderPage />} />
                   <Route path="/games/catsudoku" element={<CatSudokuPage />} />
+                  <Route path="/games/jelly" element={<JellyFactoryPage />} />
 
                   <Route path="/terms" element={<Terms />} />
 

@@ -17,6 +17,7 @@ import pinballImg from "../assets/pinball.webp";
 import reflexesImg from "../assets/reflexes.webp";
 import mathImg from "../assets/math.webp";
 import sudokuImg from "../assets/sudoku.webp";
+import jellyImg from "../assets/jelly.webp";
 
 export type GameMeta = {
   id: string;
@@ -54,6 +55,7 @@ export const GAME_LIST: GameMeta[] = [
   { id: "sudoku", name: "스도쿠", path: "/games/sudoku", image: sudokuImg },
   { id: "timing", name: "타이밍캐치", path: "/games/timing", image: timingImg },
   { id: "reading", name: "나도아나운서", path: "/games/reading", image: korlangImg },
+  { id: "jelly", name: "젤리공장", path: "/games/jelly", image: jellyImg },
 
   // ─── 미노출 (주석 해제 시 노출됨) ───
   // 행 정렬을 흐트러뜨리지 않도록 아래에 모아둠. 해제하면 배열 끝에 붙으므로

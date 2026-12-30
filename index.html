@@ -7,7 +7,8 @@
     <meta name="naver-site-verification" content="373f6c458750b8cf3116a33ea48084307f1fb0c0" />
     <meta name="google-site-verification" content="UA9MSukb0_mx0uWUC2dRTUn6CNDb-rJBDIac2XGzrHk" />
     
-    <title>JJang Games 짱게임즈</title>
+    <!-- 제목, 설명, 주소, 구조화 데이터는 빌드할 때 화면마다 바뀐다(vite.config.ts 의 seoPages, 내용은 src/data/seo.ts) -->
+    <title>JJang Games 짱게임즈 - 설치 없이 바로 하는 무료 미니게임</title>
     <link rel="canonical" href="https://jun-gamebox.com/" />
     <link rel="alternate" href="https://jun-gamebox.com/" hreflang="ko" />
     <link rel="manifest" href="/manifest.json" />
@@ -48,45 +49,32 @@
         }
       })();
     </script>
-    <meta name="robots" content="index, follow" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="description"
-      content="음료내기, 로또번호생성, 라이어게임, 제비뽑기, 강화하기, 룰렛돌리기 등 다양한 미니게임을 무료로 즐기는 JJang Games!"
+      content="돌림판, 사다리타기, 제비뽑기, 로또번호 생성부터 무기강화, 젤리공장, 스도쿠, 반사신경 테스트까지. 설치와 로그인 없이 휴대폰과 PC에서 바로 즐기는 무료 미니게임 20종."
     />
     <meta name="keywords"
-      content="JJang Games, 게임박스, 미니게임, 음료내기, 로또번호, 로또번호생성, 라이어게임, 제비뽑기, 무기강화하기, 룰렛돌리기, 룰렛, 주사위, 반사신경, 사다리타기, 핀볼룰렛"
+      content="JJang Games, 짱게임즈, 미니게임, 무료게임, 웹게임, 돌림판, 룰렛돌리기, 사다리타기, 제비뽑기, 로또번호생성기, 주사위굴리기, 무기강화하기, 젤리공장, 방치형게임, 반사신경테스트, 스도쿠, 핀볼룰렛, 10초맞추기"
     />
     
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "JJang Games",
-        "operatingSystem": "WEB",
-        "applicationCategory": "GameApplication",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "KRW"
-        },
-        "description": "음료내기, 로또번호생성, 라이어게임 등 다양한 미니게임을 브라우저에서 바로 즐기세요."
-      }
-    </script>
+    <!--seo:data-->
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="ko_KR" />
     <meta property="og:site_name" content="JJang Games" />
-    <meta property="og:title" content="JJang Games - 음료내기 · 로또번호 · 라이어게임" />
-    <meta property="og:description" content="음료내기, 로또번호추천, 라이어게임 등 재밌는 미니게임을 무료로 즐겨보세요!" />
+    <meta property="og:title" content="JJang Games 짱게임즈 - 설치 없이 바로 하는 무료 미니게임" />
+    <meta property="og:description" content="돌림판, 사다리타기, 제비뽑기, 로또번호 생성부터 무기강화, 젤리공장, 스도쿠, 반사신경 테스트까지. 설치와 로그인 없이 휴대폰과 PC에서 바로 즐기는 무료 미니게임 20종." />
     <meta property="og:url" content="https://jun-gamebox.com/" />
     <meta property="og:image" content="https://jun-gamebox.com/ogImage.png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
+    <meta property="og:image:width" content="4800" />
+    <meta property="og:image:height" content="2520" />
+    <meta property="og:image:alt" content="JJang Games 로고" />
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="JJang Games - 음료내기 · 로또번호 · 라이어게임" />
-    <meta name="twitter:description" content="음료내기, 로또번호추천, 라이어게임 등 재밌는 미니게임을 무료로 즐겨보세요!" />
+    <meta name="twitter:title" content="JJang Games 짱게임즈 - 설치 없이 바로 하는 무료 미니게임" />
+    <meta name="twitter:description" content="돌림판, 사다리타기, 제비뽑기, 로또번호 생성부터 무기강화, 젤리공장, 스도쿠, 반사신경 테스트까지. 설치와 로그인 없이 휴대폰과 PC에서 바로 즐기는 무료 미니게임 20종." />
     <meta name="twitter:image" content="https://jun-gamebox.com/ogImage.png" />
 
     <!-- 아이콘은 루트 상대 경로로 지정한다.
@@ -110,8 +98,7 @@
            화면에서만 감춘다(DOM 에는 그대로 남아 크롤러는 읽는다).
            display:none 이 아니라 1px 로 밀어내는 방식인 이유도 같다. -->
       <div style="position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0">
-        <h1>JJang Games 짱게임즈 - 무료 미니게임 모음</h1>
-        <p>음료내기, 로또번호 생성기, 라이어 게임, 제비뽑기 등 다양한 웹 게임을 즐겨보세요.</p>
+        <!--seo:body-->
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
