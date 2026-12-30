@@ -77,6 +77,7 @@ supabase/speed_scores.sql      1 to 48 랭킹 스키마
 | localStorage | `jgb-reflex-duel` | 반사신경 내 최고 기록(ms)과 이긴 상대 수 |
 | localStorage | `jgb-speed-best` | 1 to 48 내 최고 기록과 번호별 시각(ms) |
 | localStorage | `jgb-reading-best` | 나도아나운서 난이도별 최고 시청률 |
+| localStorage | `jgb-forge-save` | 무기강화하기 진행 상황(단계, 골드, 최고 단계, 기록, 파괴 여부) |
 
 ## 테마
 

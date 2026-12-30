@@ -58,6 +58,7 @@ export function createForge(canvas: HTMLCanvasElement, wrap: HTMLElement, startL
   const fx = { hammer: REST, heat: 0, white: 0, cold: 0, squash: 0, lift: 0, crack: 0, charge: 0, burst: 0, gather: 0, pop: 1 };
   let shown: number | null = startLevel; // null 이면 부서져서 없다
   let shards: Shard[] = [];
+  let pile: number | null = null; // 그림을 다 읽으면 바닥에 흩어 놓을 무기 단계
   let cracks: { x: number; y: number }[][] = [];
   let timeline: gsap.core.Timeline | null = null;
   let playing = false;
@@ -107,13 +108,12 @@ export function createForge(canvas: HTMLCanvasElement, wrap: HTMLElement, startL
     });
   };
 
-  /** 지금 무기 그림의 픽셀을 그대로 파편으로 바꾼다 */
-  const shatter = () => {
-    if (shown === null) return;
+  /** 무기 그림의 픽셀을 그대로 파편으로 바꾼다 */
+  const breakApart = (level: number) => {
     const c = center();
     paint.globalCompositeOperation = "source-over";
     paint.clearRect(0, 0, SPRITE, SPRITE);
-    paint.drawImage(images[shown], 0, 0, SPRITE, SPRITE);
+    paint.drawImage(images[level], 0, 0, SPRITE, SPRITE);
     const data = paint.getImageData(0, 0, SPRITE, SPRITE).data;
     shards = [];
     for (let py = CELL / 2; py < SPRITE; py += CELL) {
@@ -131,6 +131,12 @@ export function createForge(canvas: HTMLCanvasElement, wrap: HTMLElement, startL
         });
       }
     }
+  };
+
+  const shatter = () => {
+    if (shown === null) return;
+    const c = center();
+    breakApart(shown);
     shown = null;
     spray(70, 620, 9);
     sparks.ring(c.x, c.y, "#ef4444", 520, 0.5);
@@ -173,6 +179,7 @@ export function createForge(canvas: HTMLCanvasElement, wrap: HTMLElement, startL
   const play = (job: ForgeJob, { onReveal, onDone }: Callbacks) => {
     timeline?.kill();
     settle();
+    pile = null;
     playing = true;
     const tl = gsap.timeline({
       onComplete: () => {
@@ -386,6 +393,19 @@ export function createForge(canvas: HTMLCanvasElement, wrap: HTMLElement, startL
     ctx.restore();
   };
 
+  /** 부서진 채 나갔다 돌아온 경우, 조각이 이미 바닥에 떨어져 있게 한다 */
+  const layPile = (level: number) => {
+    const image = images[level];
+    if (!image.complete || image.naturalWidth === 0) return;
+    breakApart(level);
+    for (const s of shards) {
+      s.x = Math.min(width - 4, Math.max(4, width / 2 + rand(-1, 1) * rand(20, 190)));
+      s.y = floorY();
+      s.vx = s.vy = 0;
+    }
+    pile = null;
+  };
+
   const updateShards = (dt: number) => {
     const floor = floorY();
     for (const s of shards) {
@@ -454,7 +474,10 @@ export function createForge(canvas: HTMLCanvasElement, wrap: HTMLElement, startL
     embers.update(dt, -130);
     sparks.update(dt, GRAVITY);
     if (fx.gather === 0) updateShards(dt);
-    if (width > 0) draw();
+    if (width > 0) {
+      if (pile !== null) layPile(pile);
+      draw();
+    }
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
@@ -471,11 +494,20 @@ export function createForge(canvas: HTMLCanvasElement, wrap: HTMLElement, startL
       timeline?.kill();
       settle();
       shards = [];
+      pile = null;
       shown = level;
       fx.lift = 190;
       timeline = gsap
         .timeline()
         .to(fx, { lift: 0, duration: 0.45, ease: "bounce.out" });
+    },
+    /** 연출 없이 부서진 상태로 만든다. 방금 화면에서 부서졌으면 그대로 둔다 */
+    scatter(level: number) {
+      if (playing || shown === null) return;
+      timeline?.kill();
+      settle();
+      shown = null;
+      pile = level;
     },
     destroy() {
       cancelAnimationFrame(raf);

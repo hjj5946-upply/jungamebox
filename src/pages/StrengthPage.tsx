@@ -1,8 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import GameLayout from "../layouts/GameLayout";
 import Confetti from "../components/Confetti";
 import ForgeStage from "../components/forge/ForgeStage";
 import type { ForgeJob } from "../components/forge/forge";
+import {
+  FORGE_KEY, NEW_FORGE, readForge, settle, writeForge, type ForgeSave,
+} from "../components/forge/save";
 import {
   getCost, getProbability, getSellPrice, MAX_LEVEL, PROTECTION_COST, rollOutcome,
   SAFE_LEVEL, START_GOLD, SWORD_NAMES, type Outcome,
@@ -12,7 +15,6 @@ type Panel = "destroy" | "sell" | "reset";
 type Notice = { id: number; text: string; tone: string };
 
 const TAP_GUARD_MS = 500;
-const EMPTY_STATS = { success: 0, fail: 0, destroy: 0, protected: 0, spent: 0, earned: 0 };
 
 const RESULT: Record<Outcome, { text: string; tone: string }> = {
   success: { text: "강화 성공!", tone: "text-green-500" },
@@ -27,16 +29,14 @@ export default function StrengthPage() {
   const idRef = useRef(0);
   // 같은 자리의 버튼이 바뀐 시각. 연달아 누른 탭이 새 버튼에 들어가지 않게 한다
   const switchedAtRef = useRef(-TAP_GUARD_MS);
-  const [level, setLevel] = useState(0);
-  const [best, setBest] = useState(0);
-  const [gold, setGold] = useState(START_GOLD);
-  const [streak, setStreak] = useState(0);
-  const [stats, setStats] = useState(EMPTY_STATS);
+  const [save, setSave] = useState(readForge);
   const [job, setJob] = useState<ForgeJob | null>(null);
-  // 파괴된 뒤 보호권 여부를 정할 때까지 이 창이 강화와 판매를 대신한다 (무기가 복제되는 것을 막는다)
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [asking, setAsking] = useState<"sell" | "reset" | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
+  const { level, best, gold, stats } = save;
+  // 파괴된 뒤 보호권 여부를 정할 때까지 이 창이 강화와 판매를 대신한다 (무기가 복제되는 것을 막는다)
+  const panel: Panel | null = job ? null : save.broken ? "destroy" : asking;
   const cost = getCost(level);
   const odds = getProbability(level);
   const isMax = level >= MAX_LEVEL;
@@ -45,18 +45,39 @@ export default function StrengthPage() {
   const busy = job !== null;
 
   const tappedTooSoon = () => performance.now() - switchedAtRef.current < TAP_GUARD_MS;
-  const switchPanel = (next: Panel | null) => {
+  const switchPanel = (next: typeof asking) => {
     switchedAtRef.current = performance.now();
-    setPanel(next);
+    setAsking(next);
   };
   const say = (text: string, tone: string) => setNotice({ id: ++idRef.current, text, tone });
 
+  const commit = (next: ForgeSave) => {
+    setSave(next);
+    writeForge(next);
+  };
+
+  // 다른 탭에서 진행한 내용을 따라간다. 오래된 탭이 저장된 진행을 덮어쓰지 않게 한다
+  useEffect(() => {
+    if (busy) return;
+    const follow = (event: StorageEvent) => {
+      if (event.key !== FORGE_KEY && event.key !== null) return;
+      setSave(readForge());
+      setAsking(null);
+      setNotice(null);
+    };
+    window.addEventListener("storage", follow);
+    return () => window.removeEventListener("storage", follow);
+  }, [busy]);
+
   const enhance = () => {
     if (busy || panel || isMax || gold < cost || tappedTooSoon()) return;
-    setGold(gold - cost);
-    setStats((prev) => ({ ...prev, spent: prev.spent + cost }));
+    const outcome = rollOutcome(level);
+    const paid = { ...save, gold: gold - cost, stats: { ...stats, spent: stats.spent + cost } };
+    setSave(paid);
+    // 결과까지 미리 저장한다. 망치질 도중에 나가서 파괴를 피할 수 없게 한다
+    writeForge(settle(paid, outcome));
     setNotice(null);
-    setJob({ id: ++idRef.current, kind: "enhance", from: level, outcome: rollOutcome(level) });
+    setJob({ id: ++idRef.current, kind: "enhance", from: level, outcome });
   };
 
   const handleReveal = (shown: ForgeJob) => {
@@ -64,34 +85,23 @@ export default function StrengthPage() {
       say("보호권으로 무기를 되살렸어요", "text-blue-500");
       return;
     }
-    const { from, outcome } = shown;
-    if (outcome === "success") {
-      const next = streak + 1;
-      setLevel(from + 1);
-      setBest((prev) => Math.max(prev, from + 1));
-      setStreak(next);
-      setStats((prev) => ({ ...prev, success: prev.success + 1 }));
-      say(next >= 3 ? `${next}연속 성공!` : RESULT.success.text, RESULT.success.tone);
-      return;
-    }
-    if (outcome === "drop") setLevel(from - 1);
-    setStreak(0);
-    setStats((prev) =>
-      outcome === "destroy" ? { ...prev, destroy: prev.destroy + 1 } : { ...prev, fail: prev.fail + 1 }
-    );
-    say(RESULT[outcome].text, RESULT[outcome].tone);
+    const next = settle(save, shown.outcome);
+    setSave(next);
+    const { text, tone } = RESULT[shown.outcome];
+    say(next.streak >= 3 ? `${next.streak}연속 성공!` : text, tone);
   };
 
-  const handleDone = (done: ForgeJob) => {
-    if (done.kind === "enhance" && done.outcome === "destroy") switchPanel("destroy");
-    // 파괴된 뒤에는 job 을 남겨 두어 무대가 부서진 상태를 유지하게 한다
-    else setJob(null);
+  const handleDone = () => {
+    if (save.broken) switchedAtRef.current = performance.now();
+    setJob(null);
   };
 
   const protect = () => {
     if (gold < PROTECTION_COST || tappedTooSoon()) return;
-    setGold(gold - PROTECTION_COST);
-    setStats((prev) => ({ ...prev, spent: prev.spent + PROTECTION_COST, protected: prev.protected + 1 }));
+    commit({
+      ...save, gold: gold - PROTECTION_COST, broken: false,
+      stats: { ...stats, spent: stats.spent + PROTECTION_COST, protected: stats.protected + 1 },
+    });
     switchPanel(null);
     setNotice(null);
     setJob({ id: ++idRef.current, kind: "restore", from: level });
@@ -99,35 +109,30 @@ export default function StrengthPage() {
 
   const giveUp = () => {
     if (tappedTooSoon()) return;
+    commit({ ...save, level: 0, broken: false });
     switchPanel(null);
     setNotice(null);
-    setJob(null);
-    setLevel(0);
   };
 
   const sell = () => {
     if (tappedTooSoon()) return;
     const price = getSellPrice(level);
-    setGold(gold + price);
-    setStats((prev) => ({ ...prev, earned: prev.earned + price }));
-    setLevel(0);
-    setStreak(0);
+    commit({ ...save, level: 0, streak: 0, gold: gold + price, stats: { ...stats, earned: stats.earned + price } });
     switchPanel(null);
     say(`${won(price)}에 팔았어요`, "text-emerald-500");
   };
 
-  const reset = () => {
+  const restart = (next: ForgeSave) => {
     if (tappedTooSoon()) return;
-    setLevel(0);
-    setBest(0);
-    setGold(START_GOLD);
-    setStreak(0);
-    setStats(EMPTY_STATS);
+    commit(next);
     setNotice(null);
     switchPanel(null);
   };
+  const reset = () => restart(NEW_FORGE);
+  // 파산해도 최고 단계와 기록은 남긴다
+  const refill = () => restart({ ...save, gold: START_GOLD, streak: 0 });
 
-  const openPanel = (next: Panel) => {
+  const openPanel = (next: "sell" | "reset") => {
     if (busy || panel || tappedTooSoon()) return;
     switchPanel(next);
   };
@@ -149,7 +154,7 @@ export default function StrengthPage() {
           <p className="text-xs font-semibold text-slate-400">최고 +{best}</p>
         </div>
 
-        <ForgeStage level={level} job={job} onReveal={handleReveal} onDone={handleDone} />
+        <ForgeStage level={level} broken={save.broken} job={job} onReveal={handleReveal} onDone={handleDone} />
 
         <div className="text-center">
           {/* 높이를 고정해 문구가 바뀌어도 버튼이 움직이지 않게 한다 */}
@@ -215,7 +220,7 @@ export default function StrengthPage() {
                 <button onClick={() => !tappedTooSoon() && switchPanel(null)} className={subButton}>취소</button>
               </>
             ) : bankrupt && !busy ? (
-              <button onClick={reset} className={`${mainButton} bg-orange-600 text-white`}>
+              <button onClick={refill} className={`${mainButton} bg-orange-600 text-white`}>
                 파산! {won(START_GOLD)}로 다시 시작
               </button>
             ) : (
@@ -246,6 +251,7 @@ export default function StrengthPage() {
             초기화
           </button>
         </div>
+        <p className="text-center text-xs text-slate-500">자동으로 저장돼요. 다음에 이어서 할 수 있어요</p>
       </div>
       <Confetti run={isMax} duration={3500} />
     </GameLayout>

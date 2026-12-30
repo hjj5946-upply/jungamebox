@@ -3,6 +3,8 @@ import { createForge, type Forge, type ForgeJob } from "./forge";
 
 type Props = {
   level: number;
+  /** 무기가 부서져 조각만 남은 상태 */
+  broken: boolean;
   /** 진행할 연출. id 가 바뀔 때마다 한 번 재생한다 */
   job: ForgeJob | null;
   onReveal: (job: ForgeJob) => void;
@@ -11,7 +13,7 @@ type Props = {
 
 const SKIPPABLE_FROM = 11; // 뜸이 짧은 낮은 단계에는 건너뛰기를 두지 않는다
 
-export default function ForgeStage({ level, job, onReveal, onDone }: Props) {
+export default function ForgeStage({ level, broken, job, onReveal, onDone }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const forgeRef = useRef<Forge | null>(null);
@@ -45,8 +47,10 @@ export default function ForgeStage({ level, job, onReveal, onDone }: Props) {
   }, [job]);
 
   useEffect(() => {
-    if (!job) forgeRef.current?.sync(level);
-  }, [level, job]);
+    if (job) return;
+    if (broken) forgeRef.current?.scatter(level);
+    else forgeRef.current?.sync(level);
+  }, [level, broken, job]);
 
   const skippable = job?.kind === "enhance" && job.from >= SKIPPABLE_FROM && revealedId !== job.id;
 
