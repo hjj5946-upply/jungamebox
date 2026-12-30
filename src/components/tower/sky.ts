@@ -1,4 +1,7 @@
-/** 탑이 높아질수록 지나치는 하늘 풍경. 탑보다 천천히 흘러 멀리 있는 것처럼 보인다 */
+/**
+ * 탑이 높아질수록 지나치는 하늘. 낮 → 노을(15층) → 밤(25층) → 우주(40층)로 바뀐다.
+ * 하늘은 테마와 상관없이 같은 색이고, 풍경은 탑보다 천천히 흘러 멀리 있는 것처럼 보인다
+ */
 
 type Ctx = CanvasRenderingContext2D;
 type Thing = { floor: number; x: number; size: number; draw: (ctx: Ctx, dark: boolean, now: number) => void };
@@ -27,7 +30,7 @@ const shape = (ctx: Ctx, color: string, points: number[][]) => {
 /* 모두 가로 약 2, 가운데가 원점인 크기로 그린다 */
 
 const cloud: Thing["draw"] = (ctx, dark) => {
-  for (const [dy, color] of [[0.08, dark ? "#2b3350" : "#c3d3f3"], [0, dark ? "#3d486c" : "#dfe9fc"]] as const) {
+  for (const [dy, color] of [[0.08, dark ? "#4a4488" : "#cfe2fb"], [0, dark ? "#6a62ae" : "#ffffff"]] as const) {
     circle(ctx, -0.55, 0.12 + dy, 0.3, color);
     circle(ctx, -0.12, -0.1 + dy, 0.42, color);
     circle(ctx, 0.4, 0.05 + dy, 0.34, color);
@@ -37,7 +40,7 @@ const cloud: Thing["draw"] = (ctx, dark) => {
 };
 
 const birds: Thing["draw"] = (ctx, dark, now) => {
-  ctx.strokeStyle = dark ? "#9aa7d6" : "#6b7bb0";
+  ctx.strokeStyle = dark ? "#c9c3f2" : "#4b5f9e";
   ctx.lineWidth = 0.07;
   ctx.lineCap = "round";
   for (const [x, y] of [[-0.6, 0.1], [0, -0.25], [0.55, 0.15]]) {
@@ -167,35 +170,80 @@ const galaxy: Thing["draw"] = (ctx, _dark, now) => {
 };
 
 const THINGS: Thing[] = [
-  { floor: 7, x: 0.14, size: 0.09, draw: birds }, { floor: 11, x: 0.88, size: 0.13, draw: cloud },
-  { floor: 15, x: 0.1, size: 0.12, draw: cloud }, { floor: 19, x: 0.85, size: 0.1, draw: birds },
-  { floor: 22, x: 0.92, size: 0.17, draw: cloud }, { floor: 26, x: 0.13, size: 0.11, draw: balloon },
-  { floor: 31, x: 0.05, size: 0.16, draw: cloud }, { floor: 36, x: 0.84, size: 0.13, draw: plane },
-  { floor: 42, x: 0.9, size: 0.12, draw: cloud }, { floor: 45, x: 0.12, size: 0.14, draw: cloud },
-  { floor: 58, x: 0.12, size: 0.1, draw: plane }, { floor: 84, x: 0.86, size: 0.12, draw: rocket },
-  { floor: 98, x: 0.14, size: 0.11, draw: ufo }, { floor: 116, x: 0.85, size: 0.13, draw: planet },
-  { floor: 136, x: 0.13, size: 0.1, draw: rocket }, { floor: 152, x: 0.85, size: 0.16, draw: moon },
-  { floor: 175, x: 0.14, size: 0.1, draw: ufo }, { floor: 202, x: 0.84, size: 0.17, draw: galaxy },
+  { floor: 4, x: 0.9, size: 0.14, draw: cloud }, { floor: 5, x: 0.13, size: 0.09, draw: birds },
+  { floor: 9, x: 0.08, size: 0.15, draw: cloud }, { floor: 12, x: 0.87, size: 0.11, draw: balloon },
+  { floor: 15, x: 0.13, size: 0.09, draw: birds }, { floor: 18, x: 0.92, size: 0.17, draw: cloud },
+  { floor: 21, x: 0.15, size: 0.13, draw: plane }, { floor: 25, x: 0.06, size: 0.14, draw: cloud },
+  { floor: 28, x: 0.92, size: 0.13, draw: cloud }, { floor: 33, x: 0.85, size: 0.1, draw: plane },
+  { floor: 42, x: 0.14, size: 0.12, draw: rocket }, { floor: 55, x: 0.84, size: 0.16, draw: moon },
+  { floor: 67, x: 0.14, size: 0.11, draw: ufo }, { floor: 80, x: 0.83, size: 0.15, draw: planet },
+  { floor: 95, x: 0.14, size: 0.11, draw: rocket }, { floor: 112, x: 0.86, size: 0.11, draw: ufo },
+  { floor: 130, x: 0.13, size: 0.11, draw: planet }, { floor: 150, x: 0.83, size: 0.17, draw: galaxy },
+  { floor: 172, x: 0.14, size: 0.11, draw: ufo }, { floor: 200, x: 0.17, size: 0.17, draw: galaxy },
 ];
 
-const STARS_FROM = 48;
+/** 층마다의 하늘색. 사이는 섞어서 잇는다 */
+const COLORS: [number, number[]][] = [
+  [-6, [222, 244, 255]], [2, [150, 214, 255]], [9, [116, 184, 250]], [13, [196, 170, 236]], [17, [255, 160, 140]],
+  [21, [190, 84, 154]], [25, [88, 56, 152]], [31, [38, 36, 98]], [40, [18, 17, 56]], [55, [9, 9, 30]],
+  [80, [24, 11, 48]], [110, [8, 12, 38]], [150, [34, 12, 52]], [200, [5, 5, 14]],
+];
+
+function skyColor(floor: number) {
+  const next = COLORS.findIndex(([at]) => at > floor);
+  if (next === 0) return `rgb(${COLORS[0][1]})`;
+  if (next < 0) return `rgb(${COLORS[COLORS.length - 1][1]})`;
+  const [low, a] = COLORS[next - 1];
+  const [high, b] = COLORS[next];
+  const t = (floor - low) / (high - low);
+  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t))})`;
+}
+
+/** 화면 위쪽이 어두워 흰 글자를 써야 하는지. 끝나면 물러나서 보므로 기준이 조금 다르다 */
+export const isNight = (count: number, over: boolean) => count >= (over ? 15 : 11);
+
+const STARS_FROM = 20;
 const noise = (n: number) => {
   const v = Math.sin(n * 127.1) * 43758.5453;
   return v - Math.floor(v);
 };
 
-/** eye = 화면 가운데에 놓인 층(소수), unit = 풍경에서 한 층의 높이(px) */
-export function drawSky(ctx: Ctx, width: number, height: number, eye: number, unit: number, dark: boolean, now: number) {
+export type View = {
+  width: number;
+  height: number;
+  /** 화면 가운데에 놓인 층(소수) */
+  eye: number;
+  /** 풍경에서 한 층의 높이(px) */
+  unit: number;
+  /** 끝나고 물러난 정도 0~1. 1 이면 탑의 바닥부터 꼭대기까지의 하늘이 한 화면에 들어온다 */
+  pull: number;
+  /** 풍경의 크기 0~1. 물러나면 작아진다 */
+  scale: number;
+  /** 쌓은 층수 */
+  count: number;
+};
+
+export function drawSky(ctx: Ctx, { width, height, eye, unit, pull, scale, count }: View, now: number) {
+  const altitude = (y: number) =>
+    (eye + 9 - y * 10) * (1 - pull) + ((count * (0.6 - y)) / 0.44) * pull;
+  const sky = ctx.createLinearGradient(0, 0, 0, height);
+  for (let i = 0; i <= 12; i++) sky.addColorStop(i / 12, skyColor(altitude(i / 12)));
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, height);
+
   const reach = height / 2 / unit + 6;
   for (let floor = Math.max(STARS_FROM, Math.floor(eye - reach)); floor < eye + reach; floor++) {
     // 별은 우주에 가까울수록 많아진다
-    const count = floor < 75 ? 1 : 2;
-    for (let i = 0; i < count; i++) {
-      const seed = floor * 3 + i;
+    const many = floor < 30 ? 1 : floor < 40 ? 2 : 4;
+    for (let i = 0; i < many; i++) {
+      const seed = floor * 5 + i;
       const y = height / 2 - (floor + noise(seed + 0.5) - eye) * unit;
-      const r = 1 + noise(seed + 0.2) * 1.9;
-      ctx.globalAlpha = 0.45 + Math.sin(now / 500 + seed) * 0.35;
-      ctx.fillStyle = dark ? "#fef3c7" : "#f59e0b";
+      // 아직 밝은 하늘에서는 보이지 않는다
+      const dusk = Math.min(1, Math.max(0, (altitude(y / height) - 21) / 9));
+      if (dusk <= 0) continue;
+      const r = 0.7 + noise(seed + 0.2) ** 2 * 2.3;
+      ctx.globalAlpha = dusk * (0.55 + Math.sin(now / 500 + seed) * 0.4);
+      ctx.fillStyle = ["#ffffff", "#fef3c7", "#c7d2fe"][seed % 3];
       const x = noise(seed) * width;
       ctx.beginPath();
       ctx.moveTo(x, y - r * 2);
@@ -206,15 +254,35 @@ export function drawSky(ctx: Ctx, width: number, height: number, eye: number, un
       ctx.fill();
     }
   }
+
+  // 우주에서는 가끔 별똥별이 지나간다
+  const turn = Math.floor(now / 3200);
+  const t = (now % 3200) / 700;
+  if (t < 1 && altitude(0.2) > 32) {
+    const x = (0.25 + noise(turn) * 0.9) * width - t * width * 0.45;
+    const y = (0.05 + noise(turn + 0.3) * 0.3) * height + t * width * 0.22;
+    const tail = ctx.createLinearGradient(x, y, x + width * 0.2, y - width * 0.1);
+    tail.addColorStop(0, "rgba(255,255,255,0.95)");
+    tail.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.globalAlpha = Math.sin(t * Math.PI);
+    ctx.strokeStyle = tail;
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + width * 0.2, y - width * 0.1);
+    ctx.stroke();
+  }
+
   ctx.globalAlpha = 1;
   for (const thing of THINGS) {
     const y = height / 2 - (thing.floor - eye) * unit;
-    const size = thing.size * width;
+    const size = thing.size * width * scale;
     if (y < -size * 2 || y > height + size * 2) continue;
     ctx.save();
     ctx.translate(thing.x * width + Math.sin(now / 2600 + thing.floor) * 7, y);
     ctx.scale(size, size);
-    thing.draw(ctx, dark, now);
+    thing.draw(ctx, altitude(y / height) > 20, now);
     ctx.restore();
   }
 }

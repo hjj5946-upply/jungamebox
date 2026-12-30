@@ -80,7 +80,7 @@ supabase/tower_scores.sql      탑 쌓기 랭킹 스키마
 | localStorage | `jgb-reading-best` | 나도아나운서 난이도별 최고 시청률 |
 | localStorage | `jgb-forge-save` | 무기강화하기 진행 상황(단계, 골드, 최고 단계, 기록, 파괴 여부) |
 | localStorage | `jgb-jelly-factory` | 젤리키우기 진행 상황 전체(돈, 기계, 레벨, 진화, 사탕, 별, 연구, 도감, 미션, 마지막 계산 시각) |
-| localStorage | `jgb-brick-save` | 벽돌깨기 하던 판(라운드, 공, 벽돌, 능력)과 최고 라운드 |
+| localStorage | `jgb-brick-run` | 벽돌깨기 하던 판(라운드, 공, 벽돌, 보스, 강화, 레벨, 장벽)과 최고 라운드. 예전 `jgb-brick-save`는 열 때 지움 |
 | localStorage | `jgb-tower-best`, `jgb-tower-nickname` | 탑 쌓기 최고 층, 랭킹에 마지막으로 쓴 닉네임 |
 
 ## 테마

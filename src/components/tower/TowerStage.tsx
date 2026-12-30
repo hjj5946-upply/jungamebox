@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createSparks, fitCanvas, syncNeonTheme } from "../../lib/neon";
-import { drawSky } from "./sky";
+import { drawSky, isNight } from "./sky";
 import { heightOf, MILESTONES, offsetAt, type Drop, type Floor, type Tower } from "./tower";
 
 export type Play = {
@@ -55,6 +55,7 @@ export default function TowerStage({ play, best }: Props) {
     let seen = propsRef.current.play.id;
     let eye = heightOf(propsRef.current.play.tower); // 카메라가 보는 층
     let zoom = 1;
+    let pull = 0;
     let squash = 0;
     let squashSpeed = 0;
     let landedAt = -1000;
@@ -72,9 +73,10 @@ export default function TowerStage({ play, best }: Props) {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const { play: { id, tower, startAt, last: drop, hue }, best: record } = propsRef.current;
-      const { dark, ink, outline } = syncNeonTheme();
+      syncNeonTheme(); // 불꽃이 쓰는 색
       const { floors } = tower;
       const count = heightOf(tower);
+      const night = isNight(count, tower.over);
 
       const unit = Math.min(width * 0.265, height * 0.2);
       // 끝나면 물러나서 결과 창 위로 탑 전체를 보여 준다
@@ -83,6 +85,7 @@ export default function TowerStage({ play, best }: Props) {
       const follow = 1 - Math.exp(-dt * (tower.over ? 2.6 : 7));
       eye += (target - eye) * follow;
       zoom += (wide - zoom) * follow;
+      pull += (Number(tower.over) - pull) * follow;
       const u = unit * zoom;
       const baseY = height * 0.57 + eye * FLOOR * u;
       const at = (x: number, y: number, z: number): [number, number] => [
@@ -119,12 +122,12 @@ export default function TowerStage({ play, best }: Props) {
             sparks.burst(sx, sy, spark, 10 + Math.min(streak, 10) * 4, 170 + streak * 16, 6, 0.7);
             pops.push({
               text: streak > 1 ? `완벽 ×${streak}` : "완벽!", age: 0, life: 0.85, up: 0,
-              size: 24 + Math.min(streak, 8) * 2, color: streak >= 4 ? "#f59e0b" : "#ec4899",
+              size: 24 + Math.min(streak, 8) * 2, color: streak >= 4 ? "#fbab1f" : "#f0529c",
             });
           }
           const reached = drop.result !== "miss" && MILESTONES.find(([floor]) => floor === count);
           if (reached) {
-            pops.push({ text: reached[1], age: 0, life: 2, up: 62, size: 32, color: "#8b5cf6" });
+            pops.push({ text: reached[1], age: 0, life: 2, up: 62, size: 32, color: isNight(count, false) ? "#d3c2ff" : "#7c3aed" });
             for (let i = 0; i < 6; i++) {
               sparks.burst(width * (0.15 + i * 0.14), height * (0.2 + (i % 2) * 0.12), ["#f472b6", "#facc15", "#22d3ee", "#4ade80", "#a78bfa", "#fb923c"][i], 22, 210, 7, 1);
             }
@@ -141,7 +144,7 @@ export default function TowerStage({ play, best }: Props) {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.lineJoin = "round";
-      drawSky(ctx, width, height, eye, FLOOR * u * 0.75, dark, now);
+      drawSky(ctx, { width, height, eye, unit: FLOOR * u * 0.75, pull, scale: Math.max(0.28, zoom ** 0.7), count }, now);
 
       const quad = (points: [number, number][], color: string) => {
         ctx.fillStyle = color;
@@ -256,7 +259,7 @@ export default function TowerStage({ play, best }: Props) {
         const { x, z, w, d } = wave.floor;
         const [a, b] = [w / 2 + grow / 2, d / 2 + grow / 2];
         ctx.globalAlpha = 1 - t;
-        ctx.strokeStyle = dark ? "#ffffff" : "#f59e0b";
+        ctx.strokeStyle = night ? "#ffffff" : "#f59e0b";
         ctx.lineWidth = u * 0.05 * (1 - t) + 1;
         ctx.beginPath();
         for (const [px, pz] of [[-a, -b], [a, -b], [a, b], [-a, b]]) ctx.lineTo(...at(x + px, wave.y, z + pz));
@@ -270,7 +273,7 @@ export default function TowerStage({ play, best }: Props) {
       if (record > 0 && (record >= count || tower.over)) {
         const [, y] = at(0, record * FLOOR, 0);
         if (y > 0 && y < height) {
-          ctx.strokeStyle = ctx.fillStyle = "#f59e0b";
+          ctx.strokeStyle = ctx.fillStyle = "#ffd34d";
           ctx.lineWidth = 1.5;
           ctx.setLineDash([6, 6]);
           ctx.beginPath();
@@ -280,6 +283,9 @@ export default function TowerStage({ play, best }: Props) {
           ctx.setLineDash([]);
           ctx.textAlign = "left";
           ctx.font = `800 12px ${FONT}`;
+          ctx.strokeStyle = "rgba(30,18,70,0.75)";
+          ctx.lineWidth = 4;
+          ctx.strokeText(`최고 ${record}층`, 12, y - 10);
           ctx.fillText(`최고 ${record}층`, 12, y - 10);
           ctx.textAlign = "center";
         }
@@ -311,10 +317,10 @@ export default function TowerStage({ play, best }: Props) {
         ctx.globalAlpha = Math.min(1, (1 - t) * 3);
         ctx.font = `900 ${pop.size * (0.6 + 0.4 * grow)}px ${FONT}`;
         ctx.lineWidth = 7;
-        ctx.strokeStyle = outline;
+        ctx.strokeStyle = night ? "rgba(16,10,48,0.85)" : "rgba(255,255,255,0.92)";
         const y = height * 0.3 - pop.up - t * 22;
         ctx.strokeText(pop.text, width / 2, y);
-        ctx.fillStyle = pop.color || ink;
+        ctx.fillStyle = pop.color;
         ctx.fillText(pop.text, width / 2, y);
       }
       ctx.globalAlpha = 1;

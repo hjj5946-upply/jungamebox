@@ -3,6 +3,7 @@ import GameLayout from "../layouts/GameLayout";
 import RankForm from "../components/tower/RankForm";
 import TowerLeaderboardPanel from "../components/TowerLeaderboardPanel";
 import TowerStage, { type Play } from "../components/tower/TowerStage";
+import { isNight } from "../components/tower/sky";
 import { drop, heightOf, newTower, readBest, writeBest } from "../components/tower/tower";
 import { eventTime } from "../lib/eventTime";
 import { vibrate } from "../lib/vibrate";
@@ -85,6 +86,7 @@ export default function TowerPage() {
   };
 
   const record = count > goal;
+  const night = isNight(count, over);
 
   return (
     <GameLayout title="탑 쌓기">
@@ -97,10 +99,10 @@ export default function TowerPage() {
         <TowerStage play={play} best={goal} />
 
         <div className="pointer-events-none absolute inset-x-0 top-0 pt-3 text-center">
-          <p key={count} className={`text-6xl font-black leading-none tabular-nums ${count > 0 ? "animate-forge-pop" : ""} ${record && goal > 0 ? "text-amber-500" : "text-strong"}`}>
+          <p key={count} className={`text-6xl font-black leading-none tabular-nums ${count > 0 ? "animate-forge-pop" : ""} ${!night ? "text-black" : record && goal > 0 ? "text-amber-300" : "text-white"}`}>
             {count}<span className="ml-1 text-xl">층</span>
           </p>
-          {goal > 0 && !over && <p className="mt-1 text-xs font-bold text-slate-400">최고 {Math.max(goal, count)}층</p>}
+          {goal > 0 && !over && <p className={`mt-1 text-xs font-bold ${night ? "text-white/80" : "text-black/70"}`}>최고 {Math.max(goal, count)}층</p>}
         </div>
 
         {count === 0 && !over && (
