@@ -20,6 +20,7 @@ import sudokuImg from "../assets/sudoku.webp";
 import jellyImg from "../assets/jelly.webp";
 import brickImg from "../assets/brick.webp";
 import towerImg from "../assets/tower.webp";
+import planetImg from "../assets/planet.webp";
 
 export type GameMeta = {
   id: string;
@@ -61,6 +62,7 @@ export const GAME_LIST: GameMeta[] = [
 
   { id: "brick", name: "벽돌깨기", path: "/games/brick", image: brickImg },
   { id: "tower", name: "탑 쌓기", path: "/games/tower", image: towerImg },
+  { id: "planet", name: "행성 합치기", path: "/games/planet", image: planetImg },
 
   // ─── 미노출 (주석 해제 시 노출됨) ───
   // 행 정렬을 흐트러뜨리지 않도록 아래에 모아둠. 해제하면 배열 끝에 붙으므로

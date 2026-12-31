@@ -2,7 +2,7 @@
 
 이 저장소에서 작업할 때 지켜야 할 규칙입니다. 소개는 `README.md`, 상세 설명은 `docs/`에 있습니다.
 
-**JJang Games** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 22종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 3종에만 씁니다.
+**JJang Games** — React 19 + TypeScript + Vite 기반 한국어 미니게임 SPA. 홈 노출 23종, 인증 없음. GitHub Pages(`jun-gamebox.com`)에 정적 배포하고 Supabase는 랭킹 3종에만 씁니다.
 
 | 필요한 정보 | 문서 |
 |---|---|

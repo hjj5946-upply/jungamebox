@@ -82,6 +82,7 @@ supabase/tower_scores.sql      탑 쌓기 랭킹 스키마
 | localStorage | `jgb-jelly-factory` | 젤리키우기 진행 상황 전체(돈, 기계, 레벨, 진화, 사탕, 별, 연구, 도감, 미션, 마지막 계산 시각) |
 | localStorage | `jgb-brick-run` | 벽돌깨기 하던 판(라운드, 공, 벽돌, 보스, 강화, 레벨, 장벽)과 최고 라운드. 예전 `jgb-brick-save`는 열 때 지움 |
 | localStorage | `jgb-tower-best`, `jgb-tower-nickname` | 탑 쌓기 최고 층, 랭킹에 마지막으로 쓴 닉네임 |
+| localStorage | `jgb-planet-run` | 행성 합치기 하던 판, 최고 점수, 지금까지 만든 가장 큰 천체 |
 
 ## 테마
 

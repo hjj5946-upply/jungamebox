@@ -13,4 +13,11 @@ export default [{name:"tile",file:"jelly.webp",w:512,q:.9,view:[0.02,1.0,1.18,0]
   float d=box(q,vec3(w,.185,w),.035);vec3 k=q;k.x=abs(abs(k.x)-w*.42);k.z=abs(abs(k.z)-w*.42);
   float f=min(box(vec3(k.x,q.y,abs(q.z)-w),vec3(w*.24,.095,.03),.015),box(vec3(abs(q.x)-w,q.y,k.z),vec3(.03,.095,w*.24),.015));
   add(h,d,1,hex(col));if(f<d+.004)add(h,f-.004,4,i==4?hex(0xffe9b0):hex(0xffdf7a));}
- add(h,cyl(p-vec3(0,-.06,0),1.02,.06,.03),3,hex(0x6fd36a));`}];
+ add(h,cyl(p-vec3(0,-.06,0),1.02,.06,.03),3,hex(0x6fd36a));`},
+{name:"planet",file:"planet.webp",w:512,q:.9,view:[0,1,1.2,.1],scene:`
+ vec3 c=vec3(0,1.02,0);vec3 q=p-c;float band=sin(q.y*11.+sin(q.x*3.)*.4);
+ add(h,sph(q,.74),1,band>.25?hex(0xffd98a):band>-.4?hex(0xffb648):hex(0xf08a2e));
+ {vec3 e=q-vec3(0,.04,.66);e.x=abs(e.x)-.25;add(h,ell(e,vec3(.085,.12,.09)),1,hex(0x2a1836));add(h,sph(e-vec3(-.02,.045,.075),.035),4,vec3(1));}
+ {vec3 m=q-vec3(0,-.17,.7);float d=max(length(vec2(length(m.xy)-.12,m.z))-.028,m.y);add(h,d,1,hex(0x2a1836));}
+ {vec3 r=q;r.xy*=rot(.32);r.yz*=rot(-.28);float l=length(r.xz);float d=max(abs(r.y)-.03,max(l-1.28,.92-l));add(h,d*.8,1,l>1.12?hex(0xb77bff):hex(0xff7fc4));}
+ add(h,sph(p-vec3(.82,1.82,.1),.2),1,hex(0x4fb7ff));add(h,sph(p-vec3(-.84,.22,.35),.15),1,hex(0xff6a4d));add(h,sph(p-vec3(-.72,1.86,0.),.1),4,hex(0xffe27a));`}];

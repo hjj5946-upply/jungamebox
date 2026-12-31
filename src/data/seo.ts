@@ -132,6 +132,11 @@ export const SEO_PAGES: SeoPage[] = [
     description: "움직이는 층을 딱 맞춰 쌓아 올리는 한 손가락 타이밍 게임. 어긋난 만큼 잘려 나가고, 완벽하게 이어 쌓으면 다시 넓어져요. 우주까지 올라가 전체 TOP 10 랭킹에 도전하세요.",
   },
   {
+    path: "/games/planet", name: "행성 합치기",
+    title: "행성 합치기 - 달에서 블랙홀까지 키우는 우주 합치기 게임 | JJang Games",
+    description: "같은 행성끼리 부딪혀 더 큰 행성으로 키우는 합치기 게임. 사방에서 가운데로 쏘아 넣어 운석에서 지구, 목성, 태양을 지나 블랙홀까지 만들어 보세요. 설치 없이 하고, 껐다 켜도 이어집니다.",
+  },
+  {
     path: "/terms", name: "이용약관",
     title: "이용약관 | JJang Games",
     description: "JJang Games의 서비스 성격, 책임의 한계, 지식재산권과 문의 방법을 안내합니다.",
