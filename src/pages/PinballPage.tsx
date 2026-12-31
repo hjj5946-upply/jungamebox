@@ -20,23 +20,32 @@ const MODES: { value: WinMode; label: string; hint: string }[] = [
 
 const totalOf = (entries: Entry[]) => entries.reduce((sum, e) => sum + e.count, 0);
 
-/** "철수, 영희*3" → 이름과 공 개수. 이미 있는 이름이면 공을 더한다. */
-function addEntries(entries: Entry[], raw: string): Entry[] {
+/**
+ * "철수, 영희*3" → 이름과 공 개수. 이미 있는 이름이면 공을 더한다.
+ * 넣지 못한 것은 left 에 남기고 이유를 알린다. 조용히 빼면 빠진 채로 시작하게 된다.
+ */
+function addEntries(entries: Entry[], raw: string) {
   const next = entries.map((e) => ({ ...e }));
+  const left: string[] = [];
+  let reason = "";
   for (const token of raw.split(/[,\n]/)) {
     const [namePart, countPart] = token.split("*");
-    const name = namePart.trim().slice(0, NAME_MAX);
+    const name = namePart.trim();
     if (!name) continue;
-    const count = Math.min(
-      Math.max(1, Math.floor(Number(countPart)) || 1),
-      MAX_BALLS - totalOf(next)
-    );
-    if (count <= 0) break;
+    const count = Math.max(1, Math.floor(Number(countPart)) || 1);
     const same = next.find((e) => e.name === name);
-    if (same) same.count += count;
-    else if (next.length < MAX_ENTRIES) next.push({ name, count });
+    const problem =
+      name.length > NAME_MAX ? `이름은 ${NAME_MAX}자까지 넣을 수 있어요`
+      : totalOf(next) + count > MAX_BALLS ? `공은 모두 ${MAX_BALLS}개까지 넣을 수 있어요`
+      : !same && next.length >= MAX_ENTRIES ? `${MAX_ENTRIES}명까지 넣을 수 있어요`
+      : "";
+    if (problem) {
+      left.push(token.trim());
+      reason ||= problem;
+    } else if (same) same.count += count;
+    else next.push({ name, count });
   }
-  return next;
+  return { next, left, reason };
 }
 
 export default function PinballPage() {
@@ -48,6 +57,7 @@ export default function PinballPage() {
     { name: "유리", count: 3 },
   ]);
   const [input, setInput] = useState("");
+  const [notice, setNotice] = useState(""); // 넣지 못한 이름이 있는 이유
   const [mode, setMode] = useState<WinMode>("first");
   const [speed, setSpeed] = useState(1);
   const [round, setRound] = useState<{ id: number; balls: BallSpec[] } | null>(null);
@@ -57,8 +67,10 @@ export default function PinballPage() {
 
   const add = () => {
     if (!input.trim()) return;
-    setEntries((prev) => addEntries(prev, input));
-    setInput("");
+    const { next, left, reason } = addEntries(entries, input);
+    setEntries(next);
+    setInput(left.join(", "));
+    setNotice(reason);
     inputRef.current?.focus();
   };
 
@@ -184,7 +196,10 @@ export default function PinballPage() {
           <input
             ref={inputRef}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setNotice("");
+            }}
             onKeyDown={(e) => {
               // 한글 조합 중의 Enter 는 글자 확정이므로 무시한다
               if (e.key === "Enter" && !e.nativeEvent.isComposing) add();
@@ -201,6 +216,7 @@ export default function PinballPage() {
             추가
           </button>
         </div>
+        {notice && <p className="-mt-2 text-sm font-bold text-rose-500" role="alert">{notice}</p>}
 
         <div className="rounded-2xl bg-slate-800 p-3">
           <div className="mb-2 flex justify-between text-xs font-semibold text-slate-400">

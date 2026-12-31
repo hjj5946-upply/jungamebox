@@ -13,8 +13,8 @@ export type Family = keyof typeof FAMILIES;
 export const SET_AT = 3;
 export const MASTER_AT = 6;
 
-export type Rarity = "common" | "rare" | "legend";
-export const RARITY_NAMES: Record<Rarity, string> = { common: "일반", rare: "희귀", legend: "전설" };
+export type Rarity = "common" | "rare" | "legend" | "evolve";
+export const RARITY_NAMES: Record<Rarity, string> = { common: "일반", rare: "희귀", legend: "전설", evolve: "진화" };
 
 /** 끝없이 올릴 수 있는 것. 길마다 하나 이상 있어 레벨이 계속 올라도 고를 것이 남는다 */
 const ENDLESS = 999;
@@ -58,6 +58,19 @@ export const PERKS = [
   { id: "intercept", name: "요격", family: "wall", rarity: "rare", max: 4, effect: (lv: number) => `포탄을 ${lv * 18}%로 막아요` },
   { id: "sweep", name: "긴급 청소", family: "wall", rarity: "rare", max: 5, effect: () => "아래 벽돌 두 줄을 지금 지워요" },
   { id: "fortress", name: "강철 성벽", family: "wall", rarity: "legend", max: ENDLESS, effect: () => "최대 체력 +60, 모두 회복" },
+
+  // 저장된 판이 번호로 강화를 기억하므로 새 강화는 언제나 끝에 더한다
+  { id: "gateRate", name: "쌍둥이 문", family: "ball", rarity: "common", max: 4, effect: (lv: number) => `×2 문 +${lv * 8}%` },
+  { id: "focus", name: "명사수", family: "power", rarity: "rare", max: 3, effect: (lv: number) => `집중 사격이 ${lv * 40}% 빨리 차요` },
+
+  // 진화. 재료가 모이면 반드시 카드로 나온다
+  { id: "galaxy", name: "은하수", family: "ball", rarity: "evolve", max: 1, effect: () => "맞힐 때마다 6%로 공이 둘로 늘어요" },
+  { id: "comet", name: "혜성", family: "power", rarity: "evolve", max: 1, effect: () => "8번째마다 6배 센 거대한 공이 뚫고 가요" },
+  { id: "chain", name: "연쇄 폭발", family: "bomb", rarity: "evolve", max: 1, effect: () => "모든 벽돌이 깨질 때 25%로 폭발해요" },
+  { id: "thunder", name: "번개의 신", family: "bolt", rarity: "evolve", max: 1, effect: () => "25번 맞힐 때마다 번개가 내리쳐요" },
+  { id: "inferno", name: "지옥불", family: "fire", rarity: "evolve", max: 1, effect: () => "공이 나는 내내 불이 쉬지 않고 타요" },
+  { id: "iceage", name: "빙하기", family: "ice", rarity: "evolve", max: 1, effect: () => "언 벽돌이 깨지면 둘레가 모두 얼어요" },
+  { id: "citadel", name: "움직이는 성", family: "wall", rarity: "evolve", max: 1, effect: () => "쏠 때마다 장벽이 대포 8발을 쏴요" },
 ] as const satisfies readonly {
   id: string; name: string; family: Family; rarity: Rarity; max: number; effect: (lv: number) => string;
 }[];
@@ -65,21 +78,45 @@ export type PerkId = (typeof PERKS)[number]["id"];
 
 export const indexOfPerk = Object.fromEntries(PERKS.map((perk, i) => [perk.id, i])) as Record<PerkId, number>;
 
+/** 진화에 필요한 강화와 레벨 */
+export const EVOLUTIONS: readonly { id: PerkId; needs: readonly (readonly [PerkId, number])[] }[] = [
+  { id: "galaxy", needs: [["balls", 2], ["split", 1]] },
+  { id: "comet", needs: [["power", 2], ["big", 1]] },
+  { id: "chain", needs: [["bombPower", 2], ["bombBall", 1]] },
+  { id: "thunder", needs: [["boltPower", 2], ["boltBall", 1]] },
+  { id: "inferno", needs: [["fireHot", 2], ["fire", 2]] },
+  { id: "iceage", needs: [["frost", 2], ["shatter", 1]] },
+  { id: "citadel", needs: [["wallHp", 2], ["repair", 2]] },
+];
+const isReady = (perks: number[], index: number) =>
+  EVOLUTIONS.some(({ id, needs }) => id === PERKS[index].id && needs.every(([need, lv]) => perks[indexOfPerk[need]] >= lv));
+
+/** 이미 모으기 시작한 진화의 남은 재료 */
+const isMissing = (perks: number[], index: number) =>
+  EVOLUTIONS.some(({ id, needs }) => !perks[indexOfPerk[id]] && needs.some(([need]) => perks[indexOfPerk[need]] > 0) &&
+    needs.some(([need, lv]) => need === PERKS[index].id && perks[index] < lv));
+
 export const familyCount = (perks: number[], family: Family) =>
   perks.reduce((sum, lv, i) => (PERKS[i].family === family ? sum + lv : sum), 0);
 
-const WEIGHTS: Record<Rarity, number> = { common: 11, rare: 7, legend: 0.5 };
+const WEIGHTS: Record<Rarity, number> = { common: 11, rare: 7, legend: 0.5, evolve: 0 };
 
 /** 서로 다른 길 셋. 첫 장은 지금까지 걸어온 길에서 나와, 가던 길을 언제나 이어 갈 수 있다 */
 export function rollPerks(perks: number[], legend: boolean): number[] {
-  const open = PERKS.map((_, i) => i).filter((i) => perks[i] < PERKS[i].max);
+  const open = PERKS.map((_, i) => i).filter((i) => perks[i] < PERKS[i].max && PERKS[i].rarity !== "evolve");
+  const evolved = PERKS.map((_, i) => i).filter((i) => perks[i] === 0 && isReady(perks, i));
   const legends = open.filter((i) => PERKS[i].rarity === "legend");
   let pool = legend && legends.length ? legends : open;
   const picked: number[] = [];
+  if (evolved.length) {
+    const index = evolved[Math.floor(Math.random() * evolved.length)];
+    picked.push(index);
+    pool = pool.filter((i) => PERKS[i].family !== PERKS[index].family);
+  }
   while (picked.length < 3 && pool.length) {
     const weights = pool.map((i) => {
       const depth = familyCount(perks, PERKS[i].family);
-      return WEIGHTS[PERKS[i].rarity] * (picked.length ? 1 : 0.001 + depth ** 2);
+      return WEIGHTS[PERKS[i].rarity] * (isMissing(perks, i) ? 3 : 1) * (picked.length ? 1 : 0.001 + depth ** 2);
     });
     let roll = Math.random() * weights.reduce((sum, weight) => sum + weight, 0);
     const index = pool[Math.max(0, weights.findIndex((weight) => (roll -= weight) < 0))];

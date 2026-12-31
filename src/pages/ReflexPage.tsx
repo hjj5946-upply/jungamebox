@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import GameLayout from "../layouts/GameLayout";
 import ReflexLeaderboardPanel from "../components/ReflexLeaderboardPanel";
 import Gunman from "../components/duel/Gunman";
-import { ANIMAL_RANKS, RIVALS, pickDelay, readDuel, rivalTime, saveDuel } from "../components/duel/duel";
+import { ANIMAL_RANKS, MIN_REACTION_MS, RIVALS, pickDelay, readDuel, rivalTime, saveDuel } from "../components/duel/duel";
 import { recordReflexScore } from "../lib/reflex";
 import { validateNickname, NICKNAME_MAX } from "../lib/nickname";
 import { eventTime } from "../lib/eventTime";
@@ -76,8 +76,11 @@ export default function ReflexPage() {
 
   const onTapArea = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return; // 마우스는 왼쪽 버튼만
-    endedByTapRef.current = phase === "waiting" || phase === "ready";
+    endedByTapRef.current = phase === "waiting" || phase === "ready" || phase === "shot";
+    shoot(eventTime(e));
+  };
 
+  const shoot = (at: number) => {
     if (phase === "waiting") {
       failEarly();
       return;
@@ -86,9 +89,9 @@ export default function ReflexPage() {
     if (phase !== "ready" || submittedRef.current) return;
 
     const startAt = startAtRef.current;
-    const raw = startAt === null ? -1 : eventTime(e) - startAt;
-    // 신호가 뜨기 전에 누른 것이 늦게 처리된 경우. 기록이 아니라 실패다
-    if (raw < 0) {
+    const raw = startAt === null ? -1 : at - startAt;
+    // 신호를 보고 누른 것이 아니다(찍어서 눌렀거나, 신호 전에 누른 것이 늦게 처리됨). 기록이 아니라 실패다
+    if (raw < MIN_REACTION_MS) {
       failEarly();
       return;
     }
@@ -118,16 +121,37 @@ export default function ReflexPage() {
     );
   };
 
+  // 키보드로도 쏠 수 있게 한다
+  const shootRef = useRef(shoot);
+  useEffect(() => {
+    shootRef.current = shoot;
+  });
+  const aiming = phase === "waiting" || phase === "ready";
+  useEffect(() => {
+    if (!aiming) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || (e.key !== " " && e.key !== "Enter") || e.target instanceof HTMLButtonElement) return;
+      e.preventDefault();
+      shootRef.current(eventTime(e));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [aiming]);
+
+  // 랭킹에 올라가는 이름이므로 판마다 검사한다
+  const nameError = validateNickname(nickname);
+
   const onStartClick = () => {
-    const err = validateNickname(nickname);
-    setNicknameError(err);
-    if (!err) startWaiting();
+    setNicknameError(nameError);
+    if (!nameError) startWaiting();
   };
 
   const onNextClick = (e: MouseEvent<HTMLButtonElement>) => {
     // 라운드를 끝낸 탭에서 손을 떼면, 그 자리에 새로 나타난 이 버튼으로 click 이 들어온다.
     // 버튼을 새로 누른 것이 아니므로 무시한다. (detail 0 = 키보드 조작은 허용)
     if (endedByTapRef.current && e.detail !== 0) return;
+    setNicknameError(nameError);
+    if (nameError) return;
     if (won) setLevel((v) => Math.min(v + 1, RIVALS.length - 1));
     startWaiting();
   };
@@ -232,7 +256,7 @@ export default function ReflexPage() {
           {phase === "toosoon" && (
             <>
               <h2 className="text-3xl font-black text-rose-500">너무 빨랐어요!</h2>
-              <p className="mt-2 text-sm text-slate-300">신호 전에 쏘면 반칙입니다. {rival.name}도 놀랐어요.</p>
+              <p className="mt-2 text-sm text-slate-300">신호를 보고 쏴야 해요. 찍어서 쏘면 반칙입니다</p>
             </>
           )}
           {ended && round && (
@@ -280,18 +304,19 @@ export default function ReflexPage() {
           {phase === "idle" && (
             <button
               onClick={onStartClick}
-              disabled={!!validateNickname(nickname)}
+              disabled={!!nameError}
               className="w-full rounded-2xl bg-yellow-400 py-3.5 text-lg font-black text-black transition active:scale-95 disabled:opacity-50"
             >
-              {validateNickname(nickname) ? "닉네임을 먼저 적어 주세요" : "결투 신청"}
+              {nameError ? "닉네임을 먼저 적어 주세요" : "결투 신청"}
             </button>
           )}
           {(ended || phase === "toosoon") && (
             <button
               onClick={onNextClick}
-              className="w-full rounded-2xl bg-yellow-400 py-3.5 text-lg font-black text-black transition active:scale-95"
+              disabled={!!nameError}
+              className="w-full rounded-2xl bg-yellow-400 py-3.5 text-lg font-black text-black transition active:scale-95 disabled:opacity-50"
             >
-              {won && level < RIVALS.length - 1 ? `다음 상대 ${RIVALS[level + 1].emoji} ${RIVALS[level + 1].name}` : "다시 결투"}
+              {nameError ? "닉네임을 확인해 주세요" : won && level < RIVALS.length - 1 ? `다음 상대 ${RIVALS[level + 1].emoji} ${RIVALS[level + 1].name}` : "다시 결투"}
             </button>
           )}
           {!live && (

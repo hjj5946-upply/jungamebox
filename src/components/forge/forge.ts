@@ -111,11 +111,13 @@ export function createForge(canvas: HTMLCanvasElement, wrap: HTMLElement, startL
   /** 무기 그림의 픽셀을 그대로 파편으로 바꾼다 */
   const breakApart = (level: number) => {
     const c = center();
+    shards = [];
+    // 그림을 받지 못했으면 파편만 생략한다. drawImage 가 예외를 던지면 파괴 결과가 반영되지 않는다
+    if (images[level].naturalWidth === 0) return;
     paint.globalCompositeOperation = "source-over";
     paint.clearRect(0, 0, SPRITE, SPRITE);
     paint.drawImage(images[level], 0, 0, SPRITE, SPRITE);
     const data = paint.getImageData(0, 0, SPRITE, SPRITE).data;
-    shards = [];
     for (let py = CELL / 2; py < SPRITE; py += CELL) {
       for (let px = CELL / 2; px < SPRITE; px += CELL) {
         const i = (py * SPRITE + px) * 4;

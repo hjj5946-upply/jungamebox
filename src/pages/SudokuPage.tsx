@@ -59,16 +59,30 @@ export default function SudokuPage() {
       if (!document.hidden) elapsedRef.current += Math.min(now - last, 1500);
       last = now;
       setSeconds(Math.floor(elapsedRef.current / 1000));
-      if (now - keptAt > 5000) {
+      if (!document.hidden && now - keptAt > 5000) {
         keptAt = now;
         keep();
       }
     };
+    const onVisibility = () => {
+      tick();
+      if (document.hidden) {
+        keep();
+        return;
+      }
+      // 그사이 다른 탭에서 같은 판을 더 풀었으면 그쪽을 이어 간다
+      const other = loadGame();
+      if (!other || other.elapsedMs <= elapsedRef.current || other.puzzle.some((v, i) => v !== game.puzzle[i])) return;
+      elapsedRef.current = other.elapsedMs;
+      setHistory([]);
+      setWritten(null);
+      setGame(other);
+    };
     const timer = window.setInterval(tick, 250);
-    document.addEventListener("visibilitychange", tick);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
+      document.removeEventListener("visibilitychange", onVisibility);
       tick();
       keep();
     };
@@ -113,9 +127,10 @@ export default function SudokuPage() {
     ripple(from, current.board.map((_, i) => i), HOLD_MS);
     const sec = Math.floor(elapsedRef.current / 1000);
     setFinalSec(sec);
-    const best = bests[current.difficulty];
+    const kept = readBests(); // 다른 탭에서 세운 기록을 되돌리지 않게 다시 읽는다
+    const best = kept[current.difficulty];
     if (best === undefined || sec < best) {
-      const next = { ...bests, [current.difficulty]: sec };
+      const next = { ...kept, [current.difficulty]: sec };
       setBests(next);
       saveBests(next);
       setIsRecord(best !== undefined);

@@ -1,4 +1,5 @@
-import { BOSS_SIZE, BOSS_SKINS, COLS, newGame, PATTERNS, ROWS, TRAITS, wallMax, type Boss, type Cell, type Game } from "./engine";
+import { BOSS_SIZE, BOSSES, COLS, FOCUS_MAX, newGame, PATTERNS, ROWS, TRAITS, wallMax, type Boss, type Cell, type Game } from "./engine";
+import { isRow, ZONES } from "./field";
 import { PERKS } from "./perks";
 
 /** 쏘기 전 상태를 남겨 껐다 켜도 그 라운드부터 이어진다 */
@@ -13,19 +14,19 @@ const whole = (value: unknown, min: number, max: number) =>
   typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.floor(value))) : min;
 
 const readCell = (cell: Cell): Cell =>
-  cell && ["brick", "bomb", "bolt", "ball"].includes(cell.kind)
-    ? { kind: cell.kind, hp: whole(cell.hp, 1, 1e12), trait: cell.trait && cell.trait in TRAITS ? cell.trait : undefined, burn: cell.burn === true, frost: cell.frost === true }
+  cell && ["brick", "bomb", "bolt", "chest", "pouch", "prism", "ball", "gate", "bumper", "heart", "arrow", "portal"].includes(cell.kind)
+    ? { kind: cell.kind, hp: whole(cell.hp, 1, 1e12), max: cell.max === undefined ? undefined : whole(cell.max, 1, 1e12), trait: cell.trait && cell.trait in TRAITS ? cell.trait : undefined, burn: cell.burn === true, frost: cell.frost === true }
     : null;
 
 const readBoss = (boss: Boss | null | undefined): Boss | null => {
   if (!boss || typeof boss !== "object") return null;
   const max = whole(boss.max, 1, 1e13);
   return {
-    id: whole(boss.id, 0, 1e6), skin: whole(boss.skin, 0, BOSS_SKINS.length - 1), max, hp: whole(boss.hp, 1, max),
+    id: whole(boss.id, 0, 1e6), skin: whole(boss.skin, 0, BOSSES.length - 1), max, hp: whole(boss.hp, 1, max),
     x: whole(boss.x, 0, COLS - BOSS_SIZE), y: whole(boss.y, 1, ROWS - 1 - BOSS_SIZE),
     plan: Array.isArray(boss.plan) ? boss.plan.filter((name) => name in PATTERNS) : [],
     shield: ["left", "right", "bottom"].includes(boss.shield ?? "") ? boss.shield : null,
-    burn: boss.burn === true,
+    burn: boss.burn === true, rage: boss.rage === true,
   };
 };
 
@@ -53,6 +54,11 @@ export function readBrick(): BrickSave {
         broken: whole(game.broken, 0, 1e9),
         slain: whole(game.slain, 0, 1e6),
         over: false,
+        zone: whole(game.zone, 0, ZONES.length - 1),
+        form: -1,
+        rows: Array.isArray(game.rows) ? game.rows.filter(isRow) : [],
+        surgeAt: whole(game.surgeAt, 2, 1e6),
+        focus: whole(game.focus, 0, FOCUS_MAX),
       },
     };
   } catch {

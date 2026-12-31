@@ -323,6 +323,10 @@ function tipRise(tipAngle: number) {
 
 type Phase = "idle" | "rolling" | "done";
 
+/** iOS 에만 있는 흔들림 권한 요청 함수. 다른 기기에서는 undefined */
+const motionPermission = () =>
+  (DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> }).requestPermission?.bind(DeviceMotionEvent);
+
 export default function DicePage() {
   const [values, setValues] = useState<number[]>([1]);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -794,6 +798,19 @@ export default function DicePage() {
     rollDice({ x: dx / dist, y: dy / dist }, Math.min(1, speed / 2));
   };
 
+  // iPhone 은 버튼을 눌러 허락받아야 흔들림을 알려 준다. ask: 아직 묻지 않음, off: 거부했거나 지원하지 않음
+  const [shake, setShake] = useState<"on" | "ask" | "off">(() =>
+    typeof DeviceMotionEvent === "undefined" ? "off" : motionPermission() ? "ask" : "on"
+  );
+  const askShake = async () => {
+    try {
+      setShake((await motionPermission()?.()) === "granted" ? "on" : "off");
+    } catch (error) {
+      console.error("[Dice] 흔들기 권한을 받지 못했습니다.", error);
+      setShake("off");
+    }
+  };
+
   /* 모바일 흔들기 — 최신 rollDice 를 ref 로 잡아 stale closure 를 피한다 */
   const rollRef = useRef(rollDice);
   useEffect(() => {
@@ -872,7 +889,7 @@ export default function DicePage() {
             rollDice();
           }}
           tabIndex={0}
-          className="relative flex-1 touch-none select-none overflow-hidden rounded-2xl cursor-pointer ring-1 ring-veil/10"
+          className="relative min-h-[220px] flex-1 touch-none select-none overflow-hidden rounded-2xl cursor-pointer ring-1 ring-veil/10"
           style={{
             perspective: `${PERSPECTIVE}px`,
             perspectiveOrigin: "50% 50%",
@@ -970,7 +987,14 @@ export default function DicePage() {
         <div className="text-slate-400 text-sm text-center py-3">
           {phase === "rolling"
             ? "굴리는 중…"
-            : "휙 튕기거나, 누르거나, 흔들어서 굴리세요"}
+            : shake === "on"
+              ? "휙 튕기거나, 누르거나, 흔들어서 굴리세요"
+              : "휙 튕기거나 눌러서 굴리세요"}
+          {shake === "ask" && (
+            <button onClick={askShake} className="ml-2 rounded-full bg-slate-800 px-3 py-1.5 text-xs font-bold text-strong ring-1 ring-veil/10">
+              흔들기 켜기
+            </button>
+          )}
         </div>
       </div>
     </GameLayout>

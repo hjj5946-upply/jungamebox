@@ -6,13 +6,16 @@ import emberImg from "../../assets/brick/ember.webp";
 import frostImg from "../../assets/brick/frost.webp";
 import kingImg from "../../assets/brick/king.webp";
 import {
-  BOSS_SIZE, CLEAR_BONUS, COLS, createShot, hpAt, isBrick, MIN_ANGLE, PATTERNS, radiusOf, ROWS, STEP, trace, TRAITS, wallMax,
-  type Attack, type Boss, type Cell, type Game, type Shot, type Trait,
+  BOSS_SIZE, BOSSES, CLEAR_BONUS, COLS, createShot, hpAt, isBrick, MIN_ANGLE, PATTERNS, radiusOf, ROWS, STEP, trace, TRAITS, wallMax,
+  type Attack, type Boss, type Brick, type Cell, type Game, type Shot, type Trait,
 } from "./engine";
+import { ZONES } from "./field";
+import { BALL_TONES, ZONE_LOOKS } from "./looks";
+import { FAMILIES, familyCount, PERKS, SET_AT, type Family } from "./perks";
 
 export type BrickStageHandle = { recall: () => void; choose: (index: number) => void };
 /** 쏘는 동안 바뀌는 값. pick 이 있으면 강화를 고를 차례다 */
-export type Progress = { level: number; xp: number; perks: number[]; pick: Shot["pick"] };
+export type Progress = { level: number; xp: number; perks: number[]; pick: Shot["pick"]; focus: number };
 
 type Props = {
   ref: Ref<BrickStageHandle>;
@@ -22,13 +25,13 @@ type Props = {
   onSettle: (game: Game) => void;
 };
 
-const FOOT = 54 + 56; // 장벽 자리 + 파편이 잘리지 않게 아래 바(3.5rem)까지 더 그리는 높이
+const FOOT = 34 + 56; // 장벽 자리 + 파편이 잘리지 않게 아래 바(3.5rem)까지 더 그리는 높이
 const SLIDE_MS = 300;
 const FONT = "Pretendard, sans-serif";
 const MAX_SHARDS = 260;
 const BURN_MS = 420; // 불붙은 벽돌이 타는 모습을 보여 주는 시간
 const BOSS_COLORS = ["#f0364a", "#8a4bf0", "#ffa51f", "#2f9bff"];
-const BOSS_IMAGES = [emberImg, cyclopsImg, kingImg, frostImg]; // 순서는 engine 의 BOSS_SKINS
+const BOSS_IMAGES = [emberImg, cyclopsImg, kingImg, frostImg]; // 순서는 engine 의 BOSSES
 const SHELL_SECONDS = 0.42;
 const LEVEL_MS = 380; // "레벨 업!"이 보이고 나서 고르는 창이 뜨기까지
 
@@ -45,8 +48,19 @@ type Banner = { title: string; hint: string; color: string; at: number };
 /** 보스가 그려지는 자리. 실제 자리로 미끄러지듯 따라간다 */
 type Actor = { id: number; x: number; y: number; hit: number; block: number };
 
-/** 단단할수록 하늘색 → 보라 → 분홍 → 주황 */
-const hueOf = (ratio: number) => Math.round((190 + Math.min(1.5, ratio) * 135) / 8) * 8;
+/** 단단할수록 구역의 두 번째 색에 가까워진다. 그림을 다시 쓰려고 6도 단위로 끊는다 */
+const hueOf = (ratio: number, zone: number) => {
+  const { hue, span } = ZONE_LOOKS[zone];
+  return (Math.round((hue + Math.min(1.5, ratio) * span) / 6) * 6 + 360) % 360;
+};
+
+/** 벽돌의 금. 체력이 줄면 앞에서부터 나타난다. 가운데가 0 인 좌표 */
+const CRACKS = [
+  [[-0.44, -0.2], [-0.24, -0.12], [-0.28, 0.06], [-0.12, 0.2], [-0.16, 0.42]],
+  [[0.18, -0.44], [0.1, -0.26], [0.28, -0.14], [0.2, 0.04], [0.44, 0.14]],
+  [[0.44, 0.3], [0.24, 0.24], [0.14, 0.34], [0.06, 0.24]],
+];
+const NOTICE_GOLD = "#f59e0b";
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
@@ -56,7 +70,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 /** 유리 벽돌 그림. 색과 종류마다 한 번만 그려 둔다 */
 function createBrickArt(px: number) {
   const cache = new Map<string, HTMLCanvasElement>();
-  return (kind: "brick" | "bomb" | "bolt", hue: number) => {
+  return (kind: "brick" | "bomb" | "bolt" | "chest" | "pouch" | "prism", hue: number) => {
     const key = kind === "brick" ? `${hue}` : kind;
     const cached = cache.get(key);
     if (cached) return cached;
@@ -67,18 +81,25 @@ function createBrickArt(px: number) {
       const [top, bottom, edge] =
         kind === "bomb" ? ["#4b5063", "#23252f", "#ff8a3d"]
         : kind === "bolt" ? ["#ffe36b", "#f5a90b", "#fff6c9"]
+        : kind === "chest" ? ["#d98a45", "#8a4a1d", "#ffd45c"]
+        : kind === "pouch" ? ["#5eead4", "#0d9488", "#ccfbf1"]
+        : kind === "prism" ? ["#ffffff", "#e9d5ff", "#ffffff"]
         : [`hsl(${hue} 92% 68%)`, `hsl(${hue + 14} 78% 47%)`, `hsl(${hue} 100% 86%)`];
       const pad = px * 0.035;
       const size = px - pad * 2;
       const r = px * 0.2;
       // 아래로 살짝 보이는 두께
-      ctx.fillStyle = kind === "brick" ? `hsl(${hue + 14} 70% 33%)` : kind === "bomb" ? "#111218" : "#b26a00";
+      ctx.fillStyle = kind === "brick" ? `hsl(${hue + 14} 70% 33%)` : kind === "bomb" ? "#111218" : kind === "chest" ? "#5b2d0e" : kind === "pouch" ? "#115e59" : kind === "prism" ? "#7e22ce" : "#b26a00";
       roundRect(ctx, pad, pad + px * 0.03, size, size - px * 0.03, r);
       ctx.fill();
       const fill = ctx.createLinearGradient(0, pad, 0, px - pad);
       fill.addColorStop(0, top);
       fill.addColorStop(1, bottom);
-      ctx.fillStyle = fill;
+      if (kind === "prism") {
+        const rainbow = ctx.createLinearGradient(0, 0, px, px);
+        ["#fb7185", "#fbbf24", "#4ade80", "#38bdf8", "#a78bfa"].forEach((color, i) => rainbow.addColorStop(i / 4, color));
+        ctx.fillStyle = rainbow;
+      } else ctx.fillStyle = fill;
       roundRect(ctx, pad, pad, size, size - px * 0.06, r);
       ctx.fill();
       ctx.save();
@@ -97,7 +118,37 @@ function createBrickArt(px: number) {
       roundRect(ctx, pad + px * 0.02, pad + px * 0.02, size - px * 0.04, size - px * 0.1, r * 0.9);
       ctx.stroke();
       ctx.globalAlpha = 1;
-      if (kind === "bomb") {
+      if (kind === "chest") {
+        ctx.fillStyle = "#ffc933";
+        ctx.fillRect(pad, px * 0.36, size, px * 0.09);
+        ctx.fillRect(px * 0.16, pad, px * 0.09, size - px * 0.06);
+        ctx.fillRect(px * 0.75, pad, px * 0.09, size - px * 0.06);
+        roundRect(ctx, px * 0.39, px * 0.28, px * 0.22, px * 0.26, px * 0.05);
+        ctx.fill();
+        ctx.fillStyle = "#6b3410";
+        ctx.beginPath();
+        ctx.arc(px * 0.5, px * 0.38, px * 0.045, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(px * 0.48, px * 0.38, px * 0.04, px * 0.1);
+      } else if (kind === "pouch") {
+        for (const [x, y] of [[0.34, 0.3], [0.66, 0.3], [0.5, 0.22]]) {
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(px * x, px * y, px * 0.11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#0f766e";
+          ctx.lineWidth = px * 0.025;
+          ctx.stroke();
+        }
+      } else if (kind === "prism") {
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const far = px * (i % 2 ? 0.08 : 0.18);
+          ctx.lineTo(px * 0.5 + Math.sin((i * Math.PI) / 5) * far, px * 0.29 - Math.cos((i * Math.PI) / 5) * far);
+        }
+        ctx.fill();
+      } else if (kind === "bomb") {
         ctx.fillStyle = "#ff8a3d";
         ctx.beginPath();
         ctx.arc(px * 0.5, px * 0.33, px * 0.14, 0, Math.PI * 2);
@@ -144,6 +195,8 @@ function createBossArt() {
   return (boss: Boss) => art[boss.skin];
 }
 
+const zoneBanner = (zone: number): Banner => ({ title: ZONES[zone].name, hint: ZONES[zone].hint, color: ZONE_LOOKS[zone].glow, at: performance.now() });
+
 /** 벽돌, 보스, 공, 조준선. 쏘고 나서 공이 모두 떨어질 때까지는 여기서 진행하고 결과만 알린다 */
 export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -153,6 +206,7 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
   const boardRef = useRef({ cell: 40, ox: 0, oy: 0 });
   const slideAtRef = useRef(-SLIDE_MS);
   const flownRef = useRef(0);
+  const bannerRef = useRef<Banner | null>(null);
   const callbacksRef = useRef({ onShoot, onProgress, onSettle });
 
   useEffect(() => {
@@ -162,6 +216,7 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
   useEffect(() => {
     // 새 판이면 첫 줄이 내려오는 모습부터 보여 준다
     if (game !== gameRef.current && game.round === 1) slideAtRef.current = performance.now();
+    if (game.round === 1) bannerRef.current = zoneBanner(game.zone);
     gameRef.current = game;
   }, [game]);
 
@@ -182,19 +237,21 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
     const flash = new Float32Array(COLS * ROWS);
     let slowUntil = 0;
     let burnUntil = 0;
-    let banner: Banner | null = null;
+    /** 폭주가 켜진 정도. 0 에서 1 로 서서히 달아오른다 */
+    let heat = 0;
+    let bossShown = 1; // 위쪽 막대에 보이는 보스 체력. 맞은 만큼 뒤늦게 줄어든다
     let shells: Shell[] = [];
     let orbs: { x: number; y: number; age: number }[] = [];
     // 화면에 보이는 장벽 체력. 포탄이 닿을 때마다 줄어든다
     let wallShown = gameRef.current.wall;
     let wallHit = 0;
     // 페이지에 마지막으로 알린 값
-    let told = { level: 0, xp: -1, perks: gameRef.current.perks, pick: null as Shot["pick"] };
+    let told = { level: 0, xp: -1, perks: gameRef.current.perks, pick: null as Shot["pick"], focus: -1 };
     let pickAt = 0;
     let shards: Shard[] = [];
     let pops: Pop[] = [];
     let bolts: Bolt[] = [];
-    let streaks: { x: number; y: number; age: number }[] = [];
+    let streaks: { x: number; y: number; age: number; up?: boolean }[] = [];
     let width = 0;
     let height = 0;
     let dpr = 1;
@@ -217,7 +274,7 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
     });
 
     const colorOf = (cell: NonNullable<Cell>, full: number) =>
-      cell.kind === "bomb" ? "#ff8a3d" : cell.kind === "bolt" ? "#ffc933" : `hsl(${hueOf(cell.hp / full)} 88% 62%)`;
+      cell.kind === "bomb" ? "#ff8a3d" : cell.kind === "bolt" || cell.kind === "chest" ? "#ffc933" : `hsl(${hueOf(cell.hp / full, gameRef.current.zone)} 88% 62%)`;
 
     const shatter = (index: number, color: string, count: number) => {
       const cx = (index % COLS) + 0.5;
@@ -253,6 +310,12 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
           const cx = (event.index % COLS) + 0.5;
           const cy = Math.floor(event.index / COLS) + 0.5;
           shatter(event.index, colorOf({ kind: event.kind, hp: full * 0.7 }, full), event.kind === "brick" ? 8 : 13);
+          if (event.kind === "chest") {
+            sparks.burst(cx, cy, "#ffc933", 40, 10, 0.18, 1);
+            sparks.ring(cx, cy, "#ffc933", 9, 0.5);
+            pops.push({ text: "보물 상자!", x: Math.min(COLS - 1.4, Math.max(1.4, cx)), y: cy, age: 0, life: 1.2, size: 0.55, color: NOTICE_GOLD });
+            vibrate([30, 30, 80]);
+          }
           if (event.frost) sparks.burst(cx, cy, "#7dd3fc", 12, 6, 0.12, 0.5);
           sparks.ring(cx, cy, "#ffffff", 3, 0.22);
           if (orbs.length < 40) orbs.push({ x: cx, y: cy, age: 0 });
@@ -303,6 +366,75 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
           pops.push({ text: "레벨 업!", x: COLS / 2, y: 5.4, age: 0, life: 0.9, size: 0.8, color: "#ec4899" });
           sparks.ring(COLS / 2, 5.4, "#ec4899", 14, 0.5);
           vibrate([30, 30, 60]);
+        } else if (event.type === "fever") {
+          pops.push({ text: "폭주!", x: COLS / 2, y: 6.4, age: 0, life: 1.1, size: 1.1, color: "#f97316" });
+          sparks.ring(COLS / 2, 6.4, "#f97316", 18, 0.6);
+          shake = Math.max(shake, 0.8);
+          vibrate([40, 30, 90]);
+        } else if (event.type === "focus") {
+          for (const speed of [4, 8, 13]) sparks.ring(event.x, event.y, "#f59e0b", speed, 0.45);
+          sparks.burst(event.x, event.y, "#ffd36b", 24, 9, 0.14, 0.5);
+          pops.push({ text: "집중!", x: Math.min(COLS - 1, Math.max(1, event.x)), y: event.y - 0.7, age: 0, life: 0.8, size: 0.6, color: NOTICE_GOLD });
+          slowUntil = Math.max(slowUntil, now + 160); // 모이는 순간을 잠깐 붙잡는다
+          vibrate([20, 20, 60]);
+        } else if (event.type === "bump") {
+          flash[event.index] = 1;
+          sparks.ring((event.index % COLS) + 0.5, Math.floor(event.index / COLS) + 0.5, "#f472b6", 4, 0.2);
+          buzz(8, now);
+        } else if (event.type === "gate" || event.type === "gateEnd") {
+          const x = (event.index % COLS) + 0.5;
+          const y = Math.floor(event.index / COLS) + 0.5;
+          flash[event.index] = 1;
+          sparks.ring(x, y, "#a855f7", event.type === "gate" ? 3 : 7, 0.3);
+          if (event.type === "gateEnd") sparks.burst(x, y, "#a855f7", 20, 7, 0.13, 0.6);
+        } else if (event.type === "evolve") {
+          const { name, family } = PERKS[event.index];
+          pops.push({ text: "진화!", x: COLS / 2, y: 4.4, age: 0, life: 1.8, size: 0.8, color: "#d946ef" });
+          pops.push({ text: name, x: COLS / 2, y: 5.7, age: 0, life: 1.8, size: 1.3, color: "#d946ef" });
+          for (let i = 0; i < 4; i++) sparks.ring(COLS / 2, 5.4, i % 2 ? "#d946ef" : BALL_TONES[family][2], 7 + i * 5, 0.8);
+          for (let i = 0; i < 6; i++) sparks.burst(0.8 + i * 1.1, 5.4, i % 2 ? "#d946ef" : BALL_TONES[family][2], 20, 11, 0.18, 1);
+          shake = 1.2;
+          slowUntil = now + 500;
+          vibrate([60, 40, 60, 40, 200]);
+        } else if (event.type === "rage") {
+          const { boss } = event;
+          pops.push({ text: "분노!", x: boss.x + 1, y: Math.max(1.8, boss.y - 0.1), age: 0, life: 1.6, size: 0.9, color: "#e11d48" });
+          for (const speed of [6, 11, 17]) sparks.ring(boss.x + 1, boss.y + 1, "#f43f5e", speed, 0.6);
+          sparks.burst(boss.x + 1, boss.y + 1, "#f43f5e", 50, 13, 0.18, 0.9);
+          shake = 1.3;
+          slowUntil = now + 450;
+          vibrate([100, 50, 180]);
+        } else if (event.type === "rocket") {
+          streaks.push({ x: event.x, y: event.y, age: 0, up: true });
+          sparks.burst(event.x, event.y, "#818cf8", 16, 9, 0.14, 0.5);
+          sparks.ring(event.x, event.y, "#818cf8", 6, 0.3);
+          shake = Math.max(shake, 0.4);
+          buzz(20, now);
+        } else if (event.type === "arrow" || event.type === "warp") {
+          flash[event.index] = 1;
+          sparks.ring((event.index % COLS) + 0.5, Math.floor(event.index / COLS) + 0.5, event.type === "arrow" ? "#22c55e" : "#0ea5e9", 3, 0.2);
+        } else if (event.type === "heart") {
+          const x = (event.index % COLS) + 0.5;
+          const y = Math.floor(event.index / COLS) + 0.5;
+          sparks.burst(x, y, "#fb7185", 18, 6, 0.13, 0.6);
+          pops.push({ text: "장벽 회복", x: Math.min(COLS - 1, Math.max(1, x)), y, age: 0, life: 1, size: 0.4, color: "#e11d48" });
+          buzz(20, now);
+        } else if (event.type === "pouch") {
+          const x = (event.index % COLS) + 0.5;
+          const y = Math.floor(event.index / COLS) + 0.5;
+          sparks.burst(x, y, "#2dd4bf", 24, 9, 0.14, 0.7);
+          sparks.ring(x, y, "#2dd4bf", 8, 0.4);
+          buzz(30, now);
+        } else if (event.type === "prism") {
+          const x = (event.index % COLS) + 0.5;
+          const y = Math.floor(event.index / COLS) + 0.5;
+          ["#fb7185", "#fbbf24", "#4ade80", "#38bdf8", "#a78bfa"].forEach((color, i) => {
+            sparks.ring(x, y, color, 8 + i * 4, 0.6);
+            sparks.burst(x, y, color, 12, 12, 0.15, 0.8);
+          });
+          flash.fill(1);
+          shake = Math.max(shake, 0.9);
+          vibrate([30, 20, 60]);
         } else if (event.type === "swept") {
           shatter(event.index, "#818cf8", 8);
         } else if (event.type === "spawn" || event.type === "freeze") {
@@ -341,52 +473,43 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
       vibrate(heavy ? 70 : 25);
     };
 
+    /** 장벽이 곧 체력 막대다. 열 토막이 오른쪽부터 무너진다 */
     const drawWall = (perks: number[], dark: boolean, dt: number, fallen: boolean) => {
+      wallHit = Math.max(0, wallHit - dt * 4);
+      if (fallen) return;
       const size = boardRef.current.cell;
       const w = COLS * size;
       const top = ROWS * size + 3;
       const max = wallMax(perks);
       const left = Math.max(0, Math.min(1, wallShown / max));
-      wallHit = Math.max(0, wallHit - dt * 4);
-      if (!fallen) {
-        const hue = left > 0.5 ? 232 : left > 0.25 ? 32 : 350;
-        const rowH = 13;
-        for (let row = 0; row < 2; row++) {
-          const wide = w / 8;
-          for (let i = 0; i <= 8; i++) {
-            // 체력이 줄수록 군데군데 벽돌이 빠진다
-            if (((i * 7 + row * 5) % 17) / 17 > left + 0.12) continue;
-            const from = Math.max(0, (i - row / 2) * wide);
-            const to = Math.min(w, (i + 1 - row / 2) * wide);
-            if (to - from < 4) continue;
-            const y = top + row * rowH;
-            ctx.fillStyle = `hsl(${hue} 60% ${dark ? 30 : 42}%)`;
-            roundRect(ctx, from + 1, y + 1, to - from - 2, rowH - 1, 4);
-            ctx.fill();
-            ctx.fillStyle = `hsl(${hue} 78% ${(dark ? 52 : 64) + wallHit * 25}%)`;
-            roundRect(ctx, from + 1, y + 1, to - from - 2, rowH - 4, 4);
-            ctx.fill();
-            ctx.fillStyle = "rgba(255,255,255,0.35)";
-            roundRect(ctx, from + 4, y + 2.5, to - from - 8, 2.5, 1.2);
-            ctx.fill();
-          }
-        }
-      }
-      const by = top + 30;
-      ctx.fillStyle = dark ? "rgba(148,163,255,0.22)" : "rgba(30,27,75,0.75)";
-      roundRect(ctx, 4, by, w - 8, 15, 7.5);
-      ctx.fill();
-      if (left > 0) {
-        ctx.fillStyle = left > 0.5 ? "#22c55e" : left > 0.25 ? "#f59e0b" : "#f43f5e";
-        roundRect(ctx, 6, by + 2, Math.max(11, (w - 12) * left), 11, 5.5);
+      const hue = left > 0.5 ? 232 : left > 0.25 ? 32 : 350;
+      const count = 10;
+      const wide = w / count;
+      const tall = 24;
+      for (let i = 0; i < count; i++) {
+        const fill = Math.max(0, Math.min(1, left * count - i));
+        const x = i * wide + 1;
+        ctx.fillStyle = dark ? "rgba(148,163,255,0.14)" : "rgba(71,85,160,0.14)";
+        roundRect(ctx, x, top, wide - 2, tall, 5);
         ctx.fill();
+        if (fill <= 0) continue;
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = `hsl(${hue} 62% ${dark ? 34 : 42}%)`;
+        ctx.fillRect(x, top, (wide - 2) * fill, tall);
+        ctx.fillStyle = `hsl(${hue} 80% ${(dark ? 55 : 62) + wallHit * 25}%)`;
+        ctx.fillRect(x, top, (wide - 2) * fill, tall - 4);
+        ctx.fillStyle = "rgba(255,255,255,0.28)";
+        ctx.fillRect(x, top, (wide - 2) * fill, 5);
+        ctx.restore();
       }
-      ctx.font = `800 11px ${FONT}`;
+      const text = `장벽 ${Math.round(wallShown)} / ${max}`;
+      ctx.font = `800 13px ${FONT}`;
       ctx.fillStyle = "#ffffff";
-      ctx.strokeStyle = "rgba(20,16,50,0.55)";
-      ctx.lineWidth = 3;
-      ctx.strokeText(`장벽 ${Math.round(wallShown)} / ${max}`, w / 2, by + 8);
-      ctx.fillText(`장벽 ${Math.round(wallShown)} / ${max}`, w / 2, by + 8);
+      ctx.strokeStyle = "rgba(20,16,50,0.7)";
+      ctx.lineWidth = 3.5;
+      ctx.strokeText(text, w / 2, top + tall / 2);
+      ctx.fillText(text, w / 2, top + tall / 2);
     };
 
     /** 특성마다 다른 무늬. 숫자보다 먼저 그린다 */
@@ -468,15 +591,26 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
       }
     };
 
-    const drawBrick = (cell: NonNullable<Cell>, index: number, full: number, drop: number) => {
+    const drawBrick = (cell: Brick, index: number, full: number, drop: number) => {
       const size = boardRef.current.cell;
       const x = ((index % COLS) + 0.5) * size;
       const y = (Math.floor(index / COLS) + 0.5 + drop) * size;
       const lit = flash[index];
       const scale = 1 - lit * 0.07;
       const s = size * scale;
-      if (cell.kind === "ball") return;
-      ctx.drawImage(art(cell.kind, hueOf(cell.hp / full)), x - s / 2, y - s / 2, s, s);
+      ctx.drawImage(art(cell.kind, hueOf(cell.hp / full, gameRef.current.zone)), x - s / 2, y - s / 2, s, s);
+      const left = cell.hp / (cell.max ?? cell.hp);
+      const cracks = left > 0.75 ? 0 : left > 0.5 ? 1 : left > 0.25 ? 2 : 3;
+      if (cracks) {
+        ctx.lineCap = "round";
+        for (const [shift, color] of [[0.02, "rgba(255,255,255,0.45)"], [0, "rgba(25,12,45,0.5)"]] as const) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = s * 0.035;
+          ctx.beginPath();
+          for (const line of CRACKS.slice(0, cracks)) line.forEach(([dx, dy], i) => (i ? ctx.lineTo(x + (dx + shift) * s, y + (dy + shift) * s) : ctx.moveTo(x + (dx + shift) * s, y + (dy + shift) * s)));
+          ctx.stroke();
+        }
+      }
       if (lit > 0.05) {
         ctx.globalAlpha = lit * 0.55;
         ctx.fillStyle = "#ffffff";
@@ -535,6 +669,8 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
       }
       ctx.restore();
 
+      // 분노하면 붉은 기운이 맴돈다
+      if (boss.rage) drawGlow(ctx, "#f43f5e", x + w / 2, y + h / 2, w * (0.85 + Math.sin(now / 110) * 0.06), 0.45);
       if (boss.burn) drawFlames(x + w / 2, y + h * 0.04, w * 0.8, 0);
 
       if (boss.shield) {
@@ -551,40 +687,137 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
           ctx.stroke();
         }
       }
-
-      // 다음에 할 일을 미리 알려 준다
-      if (boss.plan.length) {
-        const text = boss.plan.map((name) => PATTERNS[name].name).join(" · ");
-        ctx.font = `800 ${size * 0.25}px ${FONT}`;
-        const fit = Math.min(1, (w * 0.86) / ctx.measureText(text).width);
-        const wide = Math.min(w * 0.94, ctx.measureText(text).width + size * 0.3);
-        ctx.fillStyle = "rgba(244,63,94,0.95)";
-        roundRect(ctx, x + (w - wide) / 2, y - size * 0.02, wide, size * 0.36, size * 0.18);
-        ctx.fill();
-        ctx.font = `800 ${size * 0.25 * fit}px ${FONT}`;
-        ctx.fillStyle = "#ffffff";
-        ctx.fillText(text, x + w / 2, y + size * 0.17);
-      }
-
-      // 체력
-      const bar = w * 0.86;
-      const bx = x + (w - bar) / 2;
-      const by = y + h - size * 0.42; // 윗줄 숫자를 가리지 않게 몸 안쪽 아래
-      ctx.fillStyle = "rgba(15,12,40,0.75)";
-      roundRect(ctx, bx, by, bar, size * 0.24, size * 0.12);
-      ctx.fill();
-      const left = Math.max(0, boss.hp / boss.max);
-      ctx.fillStyle = left > 0.5 ? "#22c55e" : left > 0.22 ? "#f59e0b" : "#f43f5e";
-      roundRect(ctx, bx + 2, by + 2, Math.max(size * 0.2, (bar - 4) * left), size * 0.24 - 4, size * 0.1);
-      ctx.fill();
-      ctx.font = `800 ${size * 0.2}px ${FONT}`;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText(short(Math.max(0, boss.hp)), x + w / 2, by + size * 0.125);
     };
 
-    const drawBall = (x: number, y: number, r: number, dark: boolean) => {
-      drawGlow(ctx, dark ? "#22d3ee" : "#3b82f6", x, y, r * 2.8, dark ? 0.6 : 0.4);
-      ctx.fillStyle = dark ? "#ffffff" : "#2563eb";
+    /** 공을 둘로 늘리는 문. 남은 횟수만큼 테두리가 이어진다 */
+    const drawGate = (cell: NonNullable<Cell>, x: number, y: number, s: number, now: number, lit: number) => {
+      const r = s * (0.38 + lit * 0.05);
+      drawGlow(ctx, "#a855f7", x, y, s * 0.75, 0.45 + lit * 0.4);
+      ctx.fillStyle = "#7c3aed";
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineCap = "round";
+      ctx.lineWidth = s * 0.07;
+      ctx.strokeStyle = "#e9d5ff";
+      const from = now / 700;
+      ctx.beginPath();
+      ctx.arc(x, y, r, from, from + Math.PI * 2 * Math.min(1, cell.hp / (cell.max ?? cell.hp)));
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `900 ${s * 0.36}px ${FONT}`;
+      ctx.fillText("×2", x, y + s * 0.02);
+    };
+
+    const drawBumper = (x: number, y: number, s: number, lit: number) => {
+      const r = s * (0.36 + lit * 0.07);
+      for (const [scale, color] of [[1, "#be185d"], [0.86, "#f472b6"], [0.58, "#ffffff"], [0.4, lit > 0.1 ? "#facc15" : "#ec4899"]] as const) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x, y, r * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+
+    /** 맨 윗줄은 벽돌이 오지 않으므로 보스의 다음 공격과 체력을 크게 적는다 */
+    const drawBossBar = (boss: Boss, dark: boolean, dt: number) => {
+      const size = boardRef.current.cell;
+      const w = COLS * size;
+      const left = Math.max(0, boss.hp / boss.max);
+      bossShown = left > bossShown ? left : bossShown + (left - bossShown) * (1 - Math.exp(-dt * 3));
+      const bh = size * 0.4;
+      const by = size * 0.5;
+      ctx.fillStyle = dark ? "#2a2342" : "#3b2f55";
+      roundRect(ctx, 0, by, w, bh, bh / 2);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = "#fde68a";
+      ctx.fillRect(0, by, w * bossShown, bh);
+      ctx.fillStyle = "#e11d48";
+      ctx.fillRect(0, by, w * left, bh);
+      ctx.fillStyle = "rgba(255,255,255,0.22)";
+      ctx.fillRect(0, by, w * left, bh * 0.4);
+      ctx.restore();
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "rgba(30,10,40,0.6)";
+      ctx.lineWidth = 3;
+      ctx.font = `800 ${Math.max(11, size * 0.27)}px ${FONT}`;
+      for (const [align, x, text] of [["left", size * 0.22, BOSSES[boss.skin].name], ["right", w - size * 0.22, short(Math.max(0, boss.hp))]] as const) {
+        ctx.textAlign = align;
+        ctx.strokeText(text, x, by + bh * 0.54);
+        ctx.fillText(text, x, by + bh * 0.54);
+      }
+      ctx.textAlign = "center";
+      if (!boss.plan.length) return;
+      const names = boss.plan.map((name) => PATTERNS[name].name).join(", ");
+      const text = `다음 공격: ${names}${boss.plan.length === 1 ? ` - ${PATTERNS[boss.plan[0]].hint}` : ""}`;
+      ctx.fillStyle = dark ? "#fda4af" : "#be123c";
+      ctx.fillText(text, w / 2, size * 0.24, w);
+    };
+
+    /** 화살표, 순간이동 문, 하트 */
+    const drawGadget = (kind: "arrow" | "portal" | "heart", x: number, y: number, s: number, now: number, lit: number) => {
+      if (kind === "heart") {
+        const r = s * (0.27 + Math.sin(now / 190) * 0.02);
+        ctx.fillStyle = "#f43f5e";
+        ctx.beginPath();
+        ctx.moveTo(x, y + r);
+        ctx.bezierCurveTo(x - r * 1.9, y - r * 0.2, x - r * 0.9, y - r * 1.5, x, y - r * 0.45);
+        ctx.bezierCurveTo(x + r * 0.9, y - r * 1.5, x + r * 1.9, y - r * 0.2, x, y + r);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.7)";
+        ctx.beginPath();
+        ctx.arc(x - r * 0.5, y - r * 0.45, r * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
+      if (kind === "portal") {
+        drawGlow(ctx, "#0ea5e9", x, y, s * 0.7, 0.5 + lit * 0.4);
+        ctx.lineCap = "round";
+        for (const [r, turn, color] of [[0.38, 1, "#0284c7"], [0.27, -1.6, "#38bdf8"], [0.15, 2.4, "#7dd3fc"]] as const) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = s * 0.085;
+          ctx.beginPath();
+          ctx.arc(x, y, s * r, (now / 500) * turn, (now / 500) * turn + 4.6);
+          ctx.stroke();
+        }
+        return;
+      }
+      ctx.fillStyle = "#16a34a";
+      roundRect(ctx, x - s * 0.36, y - s * 0.36, s * 0.72, s * 0.72, s * 0.2);
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineCap = "round";
+      ctx.lineWidth = s * (0.09 + lit * 0.04);
+      const push = ((now / 600) % 1) * s * 0.08;
+      for (const dy of [0.02, 0.22]) {
+        ctx.beginPath();
+        ctx.moveTo(x - s * 0.17, y + s * dy - push);
+        ctx.lineTo(x, y + s * (dy - 0.17) - push);
+        ctx.lineTo(x + s * 0.17, y + s * dy - push);
+        ctx.stroke();
+      }
+    };
+
+    /** 세 번 이상 걸은 길 가운데 가장 깊은 길. 공이 그 색으로 물든다 */
+    let tone: Family | null = null;
+    let tonePerks: number[] | null = null;
+    const syncTone = (perks: number[]) => {
+      if (perks === tonePerks) return;
+      tonePerks = perks;
+      let best = SET_AT - 1;
+      tone = null;
+      for (const family of Object.keys(FAMILIES) as Family[]) {
+        const count = familyCount(perks, family);
+        if (count > best) [best, tone] = [count, family];
+      }
+    };
+
+    const drawBall = (x: number, y: number, r: number, dark: boolean, hot = false) => {
+      const [light, deep, glow] = tone ? BALL_TONES[tone] : ["#2563eb", "#ffffff", dark ? "#22d3ee" : "#3b82f6"];
+      drawGlow(ctx, hot ? "#f97316" : glow, x, y, r * (hot ? 3.6 : 2.8), dark || hot ? 0.6 : 0.4);
+      ctx.fillStyle = hot ? "#fb5607" : dark ? deep : light;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
@@ -614,12 +847,13 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
         }
         readEvents(shot, now);
         const { level, xp, perks, pick } = shot;
+        const focus = Math.floor(shot.focus);
         if (pick) rest = 0;
         // 레벨 업 글자나 보스가 터지는 모습을 보여 준 뒤에 창을 띄운다
         if (pick && pick !== told.pick && !pickAt) pickAt = Math.max(slowUntil, now + (told.pick ? 0 : LEVEL_MS));
         const shown = pick && pickAt && now < pickAt ? null : pick;
-        if (level !== told.level || xp !== told.xp || perks !== told.perks || shown !== told.pick) {
-          told = { level, xp, perks, pick: shown };
+        if (level !== told.level || xp !== told.xp || perks !== told.perks || shown !== told.pick || focus !== told.focus) {
+          told = { level, xp, perks, pick: shown, focus };
           if (shown) pickAt = 0;
           callbacksRef.current.onProgress(told);
         }
@@ -629,16 +863,23 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
           readEvents(shot, now);
         } else if (shot.done && now >= burnUntil && now >= slowUntil) {
           burnUntil = 0;
-          const { game: next, cleared, held, arrived, attacks, fresh } = shot.settle();
+          const { game: next, cleared, held, arrived, attacks, fresh, entered, surge } = shot.settle();
           // 하나씩 차례로 날아가게 조금씩 늦춘다
           shells = attacks.map((attack, i) => ({ ...attack, age: -Math.min(i, 12) * 0.07 }));
           if (held) pops.push({ text: "얼음 땡! 안 내려왔어요", x: COLS / 2, y: 5.2, age: 0, life: 1.5, size: 0.62, color: "#0ea5e9" });
           if (arrived) {
-            banner = { title: "보스 등장!", hint: "빨간 이름표가 다음 공격이에요", color: "#f43f5e", at: now };
+            bossShown = 1;
+            bannerRef.current = { title: `${BOSSES[next.boss?.skin ?? 0].name} 등장!`, hint: "맨 위에 다음 공격이 나와요", color: "#f43f5e", at: now };
             shake = 1;
             vibrate([120, 60, 120, 60, 200]);
           } else if (fresh) {
-            banner = { title: `${TRAITS[fresh].name} 벽돌`, hint: TRAITS[fresh].hint, color: "#a855f7", at: now };
+            bannerRef.current = { title: `${TRAITS[fresh].name} 벽돌`, hint: TRAITS[fresh].hint, color: "#a855f7", at: now };
+          } else if (surge) {
+            bannerRef.current = { title: surge.name, hint: surge.hint, color: "#f59e0b", at: now };
+            shake = 0.9;
+            vibrate([40, 30, 40, 30, 80]);
+          } else if (entered) {
+            bannerRef.current = zoneBanner(next.zone);
           }
           if (cleared) {
             pops.push({ text: `올 클리어! 공 +${CLEAR_BONUS}`, x: COLS / 2, y: 4.2, age: 0, life: 1.6, size: 0.72, color: "#f59e0b" });
@@ -662,6 +903,7 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
       const boss = shot ? shot.boss : current.boss;
       const perks = shot?.perks ?? current.perks;
       const radius = radiusOf(perks);
+      syncTone(perks);
 
       for (const shell of shells) {
         const before = shell.age;
@@ -689,14 +931,36 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
       const danger = !current.over && (cells.some((cell, i) => isBrick(cell) && i >= COLS * (ROWS - 2)) || (boss !== null && boss.y + BOSS_SIZE >= ROWS - 1));
       const w = COLS * size;
       const h = ROWS * size;
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = dark ? "rgba(148,163,255,0.28)" : "rgba(71,85,160,0.22)";
+      const look = ZONE_LOOKS[current.zone];
+      heat += ((shot?.fever ? 1 : 0) - heat) * (1 - Math.exp(-dt * 6));
+      drawGlow(ctx, look.glow, w / 2, 0, w * 0.75, dark ? 0.2 : 0.16);
+      // 구역마다 다른 것이 떠다닌다. 시간으로 자리를 정하므로 따로 기억할 것이 없다
+      ctx.fillStyle = look.mote;
+      for (let i = 0; i < 16; i++) {
+        const t = (((now / 9000) * look.rise * (0.6 + (i % 5) * 0.2) + i * 0.377) % 1 + 1) % 1;
+        const r = size * (0.035 + (i % 4) * 0.015);
+        ctx.globalAlpha = Math.sin(t * Math.PI) * (dark ? 0.5 : 0.6);
+        ctx.beginPath();
+        ctx.arc(((i * 0.618) % 1) * w + Math.sin(now / 1100 + i * 2) * size * 0.3, t * h, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      if (heat > 0.02) {
+        for (const x of [0, w]) drawGlow(ctx, "#f97316", x, h * 0.6, size * 3.4, heat * (0.35 + Math.sin(now / 90) * 0.1));
+      }
+      // 공이 튕기는 벽
+      ctx.lineCap = "round";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = heat > 0.3 ? "#f97316" : look.glow;
+      ctx.globalAlpha = 0.45;
       ctx.beginPath();
       ctx.moveTo(1, h);
-      ctx.lineTo(1, 1);
-      ctx.lineTo(w - 1, 1);
+      ctx.arcTo(1, 1, size, 1, size * 0.35);
+      ctx.arcTo(w - 1, 1, w - 1, size, size * 0.35);
       ctx.lineTo(w - 1, h);
       ctx.stroke();
+      ctx.globalAlpha = 1;
+      if (boss && !overAt) drawBossBar(boss, dark, dt);
       if (danger) {
         const pulse = 0.55 + Math.sin(now / 130) * 0.45;
         const red = ctx.createLinearGradient(0, h - size * 1.6, 0, h);
@@ -705,19 +969,23 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
         ctx.fillStyle = red;
         ctx.fillRect(0, h - size * 1.6, w, size * 1.6);
       }
-      ctx.strokeStyle = danger ? "#f43f5e" : dark ? "#7c8cff" : "#6474e5";
-      ctx.beginPath();
-      ctx.moveTo(0, h + 1);
-      ctx.lineTo(w, h + 1);
-      ctx.stroke();
 
       if (shot && shot.hits >= 10) {
-        ctx.globalAlpha = dark ? 0.2 : 0.14;
-        ctx.fillStyle = ink;
+        ctx.globalAlpha = (dark ? 0.2 : 0.14) + heat * 0.25;
+        ctx.fillStyle = shot.fever ? "#f97316" : ink;
         ctx.font = `900 ${size * 1.9}px ${FONT}`;
         ctx.fillText(`${shot.hits}`, w / 2, h * 0.7);
         ctx.font = `900 ${size * 0.5}px ${FONT}`;
         ctx.fillText("HIT", w / 2, h * 0.7 + size * 1.2);
+        ctx.globalAlpha = 1;
+      }
+
+      if (!shot && current.round < 3 && aimRef.current === null && !(bannerRef.current && now - bannerRef.current.at < 2000)) {
+        ctx.globalAlpha = 0.6 + Math.sin(now / 300) * 0.25;
+        ctx.fillStyle = ink;
+        ctx.font = `800 ${size * 0.36}px ${FONT}`;
+        ctx.fillText(current.round === 1 ? "누른 채 방향을 정하고" : "공이 날 때 벽돌을 누르면", w / 2, h * 0.73);
+        ctx.fillText(current.round === 1 ? "손을 떼면 발사!" : "그곳으로 집중 사격!", w / 2, h * 0.73 + size * 0.5);
         ctx.globalAlpha = 1;
       }
 
@@ -748,15 +1016,28 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
         }
         const x = ((i % COLS) + 0.5) * size;
         const y = (Math.floor(i / COLS) + 0.5 + drop) * size;
-        const beat = 1 + Math.sin(now / 210 + i) * 0.08;
-        ctx.strokeStyle = "#22c55e";
-        ctx.lineWidth = size * 0.05;
+        if (cell.kind === "gate") {
+          drawGate(cell, x, y, size, now, flash[i]);
+          continue;
+        }
+        if (cell.kind === "arrow" || cell.kind === "portal" || cell.kind === "heart") {
+          drawGadget(cell.kind, x, y, size, now, flash[i]);
+          continue;
+        }
+        if (cell.kind === "bumper") {
+          drawBumper(x, y, size, flash[i]);
+          continue;
+        }
+        // 주우면 늘어나는 공
+        const r = size * 0.23 * (1 + Math.sin(now / 210 + i) * 0.07);
+        drawGlow(ctx, "#3b82f6", x, y, r * 2, 0.35);
+        ctx.fillStyle = dark ? "#ffffff" : "#2563eb";
         ctx.beginPath();
-        ctx.arc(x, y, size * 0.27 * beat, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = dark ? "#4ade80" : "#16a34a";
-        ctx.font = `900 ${size * 0.27}px ${FONT}`;
-        ctx.fillText("+1", x, y);
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = dark ? "#1d4ed8" : "#ffffff";
+        ctx.font = `900 ${size * 0.23}px ${FONT}`;
+        ctx.fillText("+1", x, y + size * 0.015);
       }
 
       if (!boss) actor = null;
@@ -766,7 +1047,14 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
       const ballR = radius * size;
       const aim = aimRef.current;
       if (aim !== null && !shot) {
-        const { points, hit } = trace(current, aim);
+        const { points, hit, target } = trace(current, aim);
+        // 처음 맞힐 벽돌
+        if (target >= 0 && target < cells.length) {
+          ctx.strokeStyle = dark ? "#ffffff" : "#1d4ed8";
+          ctx.lineWidth = size * 0.06;
+          roundRect(ctx, (target % COLS) * size, Math.floor(target / COLS) * size, size, size, size * 0.22);
+          ctx.stroke();
+        }
         ctx.strokeStyle = dark ? "#a5f3fc" : "#2563eb";
         ctx.lineCap = "round";
         ctx.lineWidth = size * 0.075;
@@ -786,7 +1074,7 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
 
       const floor = (ROWS - radius) * size;
       if (shot) {
-        ctx.strokeStyle = dark ? "rgba(103,232,249,0.4)" : "rgba(59,130,246,0.28)";
+        ctx.strokeStyle = shot.fever ? "rgba(251,146,60,0.55)" : tone ? `${BALL_TONES[tone][2]}88` : dark ? "rgba(103,232,249,0.4)" : "rgba(59,130,246,0.28)";
         ctx.lineCap = "round";
         ctx.lineWidth = ballR * 1.3;
         ctx.beginPath();
@@ -795,7 +1083,7 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
           ctx.lineTo((ball.x - ball.vx * 0.03) * size, (ball.y - ball.vy * 0.03) * size);
         }
         ctx.stroke();
-        for (const ball of shot.balls) drawBall(ball.x * size, ball.y * size, ballR, dark);
+        for (const ball of shot.balls) drawBall(ball.x * size, ball.y * size, ballR * (ball.comet ? 1.9 : 1), dark, shot.fever || ball.boost);
         if (shot.landing !== null) drawBall(shot.landing * size, floor, ballR, dark);
       }
       const waiting = shot ? shot.queue : current.balls;
@@ -840,17 +1128,20 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
         streak.age += dt;
         const fade = 1 - streak.age / 0.3;
         if (fade <= 0) continue;
-        const tail = ctx.createLinearGradient(streak.x * size, streak.y * size, (streak.x + 2.6) * size, (streak.y - 5) * size);
-        tail.addColorStop(0, "#fff1b8");
-        tail.addColorStop(0.25, "#ff7a3d");
-        tail.addColorStop(1, "rgba(255,70,70,0)");
+        // 유성은 위에서, 성의 대포는 장벽에서 날아온다
+        const fromX = streak.up ? COLS / 2 : streak.x + 2.6;
+        const fromY = streak.up ? ROWS : streak.y - 5;
+        const tail = ctx.createLinearGradient(streak.x * size, streak.y * size, fromX * size, fromY * size);
+        tail.addColorStop(0, streak.up ? "#e0e7ff" : "#fff1b8");
+        tail.addColorStop(0.25, streak.up ? "#818cf8" : "#ff7a3d");
+        tail.addColorStop(1, streak.up ? "rgba(99,102,241,0)" : "rgba(255,70,70,0)");
         ctx.globalAlpha = fade;
         ctx.strokeStyle = tail;
         ctx.lineCap = "round";
         ctx.lineWidth = size * 0.4 * fade;
         ctx.beginPath();
         ctx.moveTo(streak.x * size, streak.y * size);
-        ctx.lineTo((streak.x + 2.6) * size, (streak.y - 5) * size);
+        ctx.lineTo(fromX * size, fromY * size);
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
@@ -917,6 +1208,7 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
       ctx.restore();
 
       // 보스 등장과 새 벽돌 알림
+      const banner = bannerRef.current;
       const since = banner ? (now - banner.at) / 1000 : 9;
       if (banner && since < 2) {
         const show = Math.min(1, since / 0.15) * Math.min(1, (2 - since) * 3);
@@ -984,7 +1276,17 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
   return (
     <div
       onPointerDown={(event) => {
-        if (!event.isPrimary || !ready()) return;
+        if (!event.isPrimary) return;
+        if (shotRef.current) {
+          // 공이 나는 동안 누르면 그곳으로 집중 사격
+          const { cell, ox, oy } = boardRef.current;
+          const box = event.currentTarget.getBoundingClientRect();
+          const x = (event.clientX - box.left - ox) / cell;
+          const y = (event.clientY - box.top - oy) / cell;
+          if (x > 0 && x < COLS && y > 0 && y < ROWS) shotRef.current.focusOn(x, y);
+          return;
+        }
+        if (!ready()) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         aimAt(event);
       }}

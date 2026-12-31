@@ -31,7 +31,10 @@ export function reachCells(lit: boolean[]): Set<number> {
   return cells;
 }
 
-export const cleanText = (value: string) => value.replace(/[^a-zA-Z0-9ㄱ-ㅎㅏ-ㅣ가-힣\s]/g, "");
+// 천지인 자판은 "고"를 쓸 때 가운뎃점 모음(ㆍ, ᆞ, ᆢ)을 거친다. 쓰는 도중에 지우면 글자가 완성되지 않는다
+export const cleanText = (value: string) => value.replace(/[^a-zA-Z0-9ㄱ-ㅎㅏ-ㅣ가-힣\s\u318d\u119e\u11a2]/g, "");
+/** 완성되지 않고 남은 가운뎃점 모음을 뺀다 */
+export const dropDots = (value: string) => value.replace(/[\u318d\u119e\u11a2]/g, "");
 
 export const TOPICS: { name: string; words: string[] }[] = [
   {

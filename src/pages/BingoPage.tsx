@@ -3,7 +3,7 @@ import GameLayout from "../layouts/GameLayout";
 import BurstCanvas, { type BurstHandle } from "../components/BurstCanvas";
 import {
   CELLS, LINES, MAX_TEXT, SIZE, TOPICS,
-  cleanText, fillBlanks, finishedLines, numberBoard, reachCells,
+  cleanText, dropDots, fillBlanks, finishedLines, numberBoard, reachCells,
 } from "../components/lantern/bingo";
 import { shuffle } from "../lib/shuffle";
 import { vibrate } from "../lib/vibrate";
@@ -18,6 +18,8 @@ export default function BingoPage() {
   const [mode, setMode] = useState<Mode>("number");
   const [texts, setTexts] = useState(numberBoard);
   const [auto, setAuto] = useState(NONE); // 주제로 채운 칸. 다른 주제를 누르면 이 칸만 바뀐다
+  // 숫자 빙고로 바꿔도 적어 둔 단어를 잃지 않게 한다
+  const [draft, setDraft] = useState(() => Array<string>(CELLS).fill(""));
   const [lit, setLit] = useState(NONE);
   const [dealId, setDealId] = useState(0); // 새 판마다 올려 등불이 다시 내려오게 한다
   const [drawn, setDrawn] = useState<string[]>([]); // 번호 뽑기로 나온 번호
@@ -116,7 +118,7 @@ export default function BingoPage() {
   };
 
   const editText = (cell: number, value: string) => {
-    if (value.length > MAX_TEXT) return;
+    if (dropDots(value).length > MAX_TEXT) return;
     setNotice("");
     setTexts((prev) => prev.map((t, i) => (i === cell ? cleanText(value) : t)));
     setAuto((prev) => prev.map((v, i) => (i === cell ? false : v)));
@@ -135,7 +137,7 @@ export default function BingoPage() {
   };
 
   const startWords = () => {
-    const words = texts.map((t) => t.trim());
+    const words = texts.map((t) => dropDots(t).trim());
     const blank = words.filter((t) => !t).length;
     if (blank > 0) {
       setNotice(`빈칸이 ${blank}개 남았어요. 주제를 누르면 채워집니다`);
@@ -191,6 +193,7 @@ export default function BingoPage() {
               const drop = { animationDelay: `${(i % SIZE) * 35 + Math.floor(i / SIZE) * 45}ms` };
               if (mode === "edit") {
                 return (
+                  // text-base: iOS Safari 는 16px 미만인 입력칸을 누르면 화면을 확대한다(iOS 에만 적용)
                   <input
                     key={i}
                     type="text"
@@ -198,7 +201,7 @@ export default function BingoPage() {
                     onChange={(e) => editText(i, e.target.value)}
                     aria-label={`${i + 1}번 칸`}
                     placeholder={`${i + 1}`}
-                    className="aspect-square w-full min-w-0 rounded-2xl border-2 border-slate-600 bg-slate-800 p-0.5 text-center text-xs font-bold text-strong placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+                    className="aspect-square w-full min-w-0 rounded-2xl border-2 border-slate-600 bg-slate-800 p-0.5 text-center text-xs font-bold text-strong placeholder:text-slate-500 supports-[-webkit-touch-callout:none]:text-base focus:border-amber-500 focus:outline-none"
                   />
                 );
               }
@@ -290,7 +293,10 @@ export default function BingoPage() {
 
         <div className="mt-2 flex gap-2">
           <button
-            onClick={() => deal("number", numberBoard())}
+            onClick={() => {
+              if (mode !== "number") setDraft(texts);
+              deal("number", numberBoard());
+            }}
             className="flex-1 rounded-2xl bg-slate-700 py-3.5 font-bold text-strong transition-colors hover:bg-slate-600"
           >
             {mode === "number" ? "새 판" : "숫자 빙고"}
@@ -305,12 +311,7 @@ export default function BingoPage() {
           ) : (
             <button
               onClick={() => {
-                if (mode === "word") {
-                  deal("edit", texts);
-                  return;
-                }
-                setAuto(NONE);
-                deal("edit", Array<string>(CELLS).fill(""));
+                deal("edit", mode === "word" ? texts : draft);
               }}
               className="flex-1 rounded-2xl bg-orange-600 py-3.5 font-bold text-white transition active:scale-95"
             >

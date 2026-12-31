@@ -40,7 +40,7 @@ export const PHRASES: Phrase[] = [
     },
     {
       id: 7,
-      text: "임틀 뛰는 뛰돌이",
+      text: "뜀틀 뛰는 뛰돌이",
       difficulty: "easy"
     },
     {
@@ -158,7 +158,7 @@ export const PHRASES: Phrase[] = [
     },
     {
       id: 25,
-      text: "임틀 뛰어 넘는 뛰돌이와 날뛰는 뛰순이. 뛰돌이가 뛰면 뛰순이도 뛰고 뛰순이가 뛰면 뛰돌이도 뛴다",
+      text: "뜀틀 뛰어 넘는 뛰돌이와 날뛰는 뛰순이. 뛰돌이가 뛰면 뛰순이도 뛰고 뛰순이가 뛰면 뛰돌이도 뛴다",
       difficulty: "hard"
     },
     {

@@ -14,6 +14,8 @@ export type WheelBox = { cx: number; cy: number; r: number; top: number; width: 
 type Props = {
   ref?: Ref<WheelHandle>;
   names: string[];
+  /** 명단이 바뀔 때마다 새로 만들어지는 값. 섞은 순서가 전과 같아도 당첨 표시를 지우고 다시 그린다 */
+  roster: unknown;
   /** 아래쪽 입력칸과 목록 자리로 비워 둘 높이(px) */
   bottom: number;
   onBox: (box: WheelBox) => void;
@@ -162,7 +164,7 @@ function paintWheel(names: string[], size: number, font: string) {
   return canvas;
 }
 
-export default function CarnivalWheel({ ref, names, bottom, onBox, onStart, onPass, onStop }: Props) {
+export default function CarnivalWheel({ ref, names, roster, bottom, onBox, onStart, onPass, onStop }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const controlRef = useRef<{ spin: () => void; repaint: () => void; relayout: () => void } | null>(null);
   const propsRef = useRef({ names, bottom, onBox, onStart, onPass, onStop });
@@ -500,10 +502,9 @@ export default function CarnivalWheel({ ref, names, bottom, onBox, onStart, onPa
     };
   }, []);
 
-  const key = names.join("\n");
   useEffect(() => {
     controlRef.current?.repaint();
-  }, [key]);
+  }, [roster]);
   useEffect(() => {
     controlRef.current?.relayout();
   }, [bottom]);

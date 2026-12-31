@@ -304,7 +304,8 @@ export type Bests = Partial<Record<Difficulty, number>>;
 export function readBests(): Bests {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(BEST_KEY) ?? "{}");
-    return saved && typeof saved === "object" ? (saved as Bests) : {};
+    if (!saved || typeof saved !== "object") return {};
+    return Object.fromEntries(Object.entries(saved).filter(([, sec]) => Number.isFinite(sec) && sec > 0)) as Bests;
   } catch {
     return {};
   }

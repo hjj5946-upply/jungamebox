@@ -7,6 +7,7 @@ import { Press, Sprite } from "./ui";
 
 const FIRST_MS = 900; // 캡슐이 흔들리는 시간
 const EACH_MS = 220;
+const TAP_GUARD_MS = 400; // 빨리 넘기려고 연달아 누른 탭이 새로 나타난 버튼에 들어가지 않게
 const COLORS = ["#94a3b8", "#38bdf8", "#a855f7", "#fbbf24"];
 
 type Props = {
@@ -31,6 +32,14 @@ export default function DrawResult({ got, fresh, onAgain, onClose }: Props) {
     const timer = window.setTimeout(() => setOpened((n) => n + 1), opened === 0 ? FIRST_MS : EACH_MS);
     return () => window.clearTimeout(timer);
   }, [opened, over]);
+
+  const overAtRef = useRef(0);
+  useEffect(() => {
+    if (over) overAtRef.current = performance.now();
+  }, [over]);
+  const guarded = (run: () => void) => () => {
+    if (performance.now() - overAtRef.current > TAP_GUARD_MS) run();
+  };
 
   // 방금 열린 캡슐에서 등급만큼 터뜨린다
   const shownRef = useRef(0);
@@ -83,8 +92,8 @@ export default function DrawResult({ got, fresh, onAgain, onClose }: Props) {
         })}
       </div>
       <div className={`mt-5 flex w-full gap-2 ${over ? "" : "invisible"}`} onClick={(event) => event.stopPropagation()}>
-        <Press tone="gray" onClick={onClose} className="flex-1 py-3">확인</Press>
-        {onAgain && <Press tone="violet" onClick={onAgain} className="flex-1 py-3">한 번 더</Press>}
+        <Press tone="gray" onClick={guarded(onClose)} className="flex-1 py-3">확인</Press>
+        {onAgain && <Press tone="violet" onClick={guarded(onAgain)} className="flex-1 py-3">한 번 더</Press>}
       </div>
       <BurstCanvas ref={burstRef} />
     </div>

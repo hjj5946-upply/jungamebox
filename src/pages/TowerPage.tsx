@@ -44,12 +44,13 @@ export default function TowerPage() {
     update({ id: id + 1, tower: last.tower, startAt: at, last, hue });
     if (last.result === "miss") {
       vibrate([80, 60, 200]);
-      const reached = heightOf(before);
+    } else {
+      // 도중에 나가도 남도록 층마다 저장한다
+      const reached = heightOf(last.tower);
       if (reached > best) {
         setBest(reached);
         writeBest(reached);
       }
-    } else {
       vibrate(last.result === "perfect" ? [15, 25, 25 + Math.min(last.tower.streak, 8) * 8] : 18);
     }
   };
@@ -61,7 +62,8 @@ export default function TowerPage() {
   useEffect(() => {
     if (over) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || event.key !== " ") return;
+      // 버튼에 있을 때의 스페이스는 그 버튼을 누르는 것이다
+      if (event.repeat || event.key !== " " || event.target instanceof HTMLButtonElement) return;
       event.preventDefault();
       tapRef.current(eventTime(event));
     };

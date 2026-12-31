@@ -27,7 +27,7 @@ export default function BurstCanvas({ ref, gravity = 500 }: { ref?: Ref<BurstHan
     let dpr = 1;
     let raf = 0;
     let last = 0;
-    let until = 0; // 이 시각까지는 살아 있는 불꽃이 있다
+    let left = 0; // 불꽃이 모두 꺼질 때까지 남은 초. 가려진 동안에는 불꽃도 멈추므로 시각이 아니라 흐른 만큼 뺀다
     const stopFit = fitCanvas(canvas, root, (_w, _h, d) => {
       dpr = d;
     });
@@ -41,14 +41,13 @@ export default function BurstCanvas({ ref, gravity = 500 }: { ref?: Ref<BurstHan
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       sparks.draw(ctx);
-      raf = now < until ? requestAnimationFrame(frame) : 0;
+      left -= dt;
+      raf = left > 0 ? requestAnimationFrame(frame) : 0;
     };
     const wake = (life: number) => {
-      const now = performance.now();
-      // 프레임이 밀리면 불꽃 시간이 느리게 흐르므로 넉넉히 잡는다
-      until = Math.max(until, now + life * 1000 + 600);
+      left = Math.max(left, life + 0.6);
       if (raf) return;
-      last = now;
+      last = performance.now();
       raf = requestAnimationFrame(frame);
     };
     const local = (x: number, y: number) => {

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronsDown, RotateCcw } from "lucide-react";
+import { ChevronsDown } from "lucide-react";
 import GameLayout from "../layouts/GameLayout";
+import { BrickHud, FocusGauge } from "../components/brick/BrickHud";
 import BrickStage, { type BrickStageHandle, type Progress } from "../components/brick/BrickStage";
 import { BuildList, BuildStrip, PerkPopup } from "../components/brick/PerkCards";
-import { BOSS_EVERY, newGame, xpFor, type Game } from "../components/brick/engine";
-import { readBrick, writeBrick } from "../components/brick/save";
+import { newGame, type Game } from "../components/brick/engine";
+import { BRICK_KEY, readBrick, writeBrick } from "../components/brick/save";
 import { vibrate } from "../lib/vibrate";
 
 const RECALL_AFTER_MS = 1500;
@@ -26,10 +27,24 @@ export default function BrickPage() {
   const stageRef = useRef<BrickStageHandle>(null);
 
   const commit = (next: Game) => {
-    const save = { game: next, best: Math.max(best, next.round) };
+    // 다른 탭에서 세운 기록을 낮추지 않게 저장된 값도 본다
+    const save = { game: next, best: Math.max(best, next.round, readBrick().best) };
     setSave(save);
     writeBrick(save);
   };
+
+  // 다른 탭에서 진행한 내용을 따라간다. 쏘는 중에는 이 탭의 판을 끝까지 한다
+  useEffect(() => {
+    if (flying) return;
+    const follow = (event: StorageEvent) => {
+      if (event.key !== BRICK_KEY) return;
+      setSave(readBrick());
+      setPanel(false);
+      setAsking(false);
+    };
+    window.addEventListener("storage", follow);
+    return () => window.removeEventListener("storage", follow);
+  }, [flying]);
 
   useEffect(() => {
     if (!flying) return;
@@ -60,53 +75,30 @@ export default function BrickPage() {
   const handlePick = (index: number) => {
     // 갑자기 뜬 창을 모르고 누르지 않게
     if (guarded()) return;
-    vibrate(live?.pick?.legend ? [30, 30, 80] : 20);
+    vibrate(live?.pick?.from === "boss" ? [30, 30, 80] : 20);
     openedAtRef.current = performance.now();
     stageRef.current?.choose(index);
   };
 
-  const { level, xp, perks } = live ?? game;
+  const { level, xp, perks, focus } = live ?? game;
   const record = game.round > goal;
-  const untilBoss = BOSS_EVERY - (game.round % BOSS_EVERY);
 
   return (
     <GameLayout title="벽돌깨기">
       {/* -m-4: GameLayout 의 안쪽 여백을 지우고 화면 끝까지 쓴다. 3rem 은 상단바 높이 */}
       <div className="relative -m-4 flex h-[calc(100dvh-3rem)] min-h-[26rem] flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-4 pb-1 pt-2">
-          <p className="w-24 text-xs font-bold text-slate-400">
-            최고 <span className="text-base font-extrabold tabular-nums text-strong">{Math.max(best, game.round)}</span>
-          </p>
-          <p className="text-center leading-none">
-            <span className="block text-[0.7rem] font-bold text-slate-400">라운드</span>
-            <span key={game.round} className={`block animate-forge-pop text-3xl font-black tabular-nums ${record && goal > 0 ? "text-amber-500" : "text-strong"}`}>
-              {game.round}
-            </span>
-            <span className={`mt-0.5 block text-[0.7rem] font-bold ${game.boss || untilBoss <= 2 ? "text-rose-500" : "text-slate-400"}`}>
-              {game.boss ? "보스전!" : `보스까지 ${untilBoss}`}
-            </span>
-          </p>
-          <div className="flex w-24 justify-end">
-            <button
-              onClick={() => {
-                openedAtRef.current = performance.now();
-                setAsking(true);
-              }}
-              disabled={flying || game.over}
-              aria-label="처음부터"
-              className="rounded-full bg-slate-800 p-2 text-slate-400 transition hover:text-strong disabled:opacity-30"
-            >
-              <RotateCcw size={18} />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 px-4 pb-1.5">
-          <span key={level} className="shrink-0 animate-forge-pop text-xs font-black tabular-nums text-pink-500">Lv.{level}</span>
-          <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-700">
-            <span className="block h-full rounded-full bg-pink-500 transition-[width] duration-200" style={{ width: `${Math.min(100, (xp / xpFor(level)) * 100)}%` }} />
-          </span>
-        </div>
+        <BrickHud
+          game={game}
+          best={Math.max(best, game.round)}
+          level={level}
+          xp={xp}
+          fresh={record && goal > 0}
+          locked={flying || game.over}
+          onRestart={() => {
+            openedAtRef.current = performance.now();
+            setAsking(true);
+          }}
+        />
 
         <BrickStage
           ref={stageRef}
@@ -124,23 +116,23 @@ export default function BrickPage() {
           }}
         />
 
-        <div className="relative z-10 flex h-14 shrink-0 items-center justify-center px-2">
-          {flying ? (
-            recallable && (
-              <button
-                onClick={() => {
-                  stageRef.current?.recall();
-                  setRecallable(false);
-                }}
-                className="flex items-center gap-1 rounded-full bg-blue-600 px-5 py-2 text-sm font-bold text-white transition active:scale-95"
-              >
-                <ChevronsDown size={18} /> 공 모으기
-              </button>
-            )
-          ) : game.over ? null : game.round < 3 ? (
-            <p className="text-center text-sm text-slate-400">누른 채 방향을 정하고 손을 떼면 발사!</p>
-          ) : (
-            <BuildStrip perks={perks} max={9} onOpen={() => setBuilding(true)} />
+        <div className="relative z-10 flex h-14 shrink-0 items-center gap-2 px-3">
+          {!game.over && <FocusGauge focus={focus} flying={flying} />}
+          {/* 자리를 비워 두어 버튼이 나타날 때 게이지 폭이 바뀌지 않는다 */}
+          {!game.over && (
+            <div className="flex w-32 shrink-0 justify-end">
+              {!flying ? <BuildStrip perks={perks} max={3} onOpen={() => setBuilding(true)} /> : recallable && (
+                <button
+                  onClick={() => {
+                    stageRef.current?.recall();
+                    setRecallable(false);
+                  }}
+                  className="flex h-10 items-center gap-1 rounded-2xl bg-blue-600 px-3.5 text-sm font-bold text-white transition active:scale-95"
+                >
+                  <ChevronsDown size={18} /> 공 모으기
+                </button>
+              )}
+            </div>
           )}
         </div>
 
@@ -148,7 +140,7 @@ export default function BrickPage() {
           <PerkPopup
             key={`${level}-${perks.join()}`}
             cards={live.pick.cards}
-            legend={live.pick.legend}
+            from={live.pick.from}
             level={level}
             perks={perks}
             onPick={handlePick}
@@ -162,9 +154,14 @@ export default function BrickPage() {
               <p className="mt-1 text-5xl font-black tabular-nums text-strong">
                 {game.round}<span className="ml-1 text-xl">라운드</span>
               </p>
-              <p className="mt-3 text-sm text-slate-300">
-                레벨 <b className="tabular-nums">{game.level}</b>, 보스 <b className="tabular-nums">{game.slain}</b>마리, 벽돌 <b className="tabular-nums">{game.broken.toLocaleString()}</b>개를 깼어요
-              </p>
+              <dl className="mt-4 grid grid-cols-3 gap-2">
+                {[["레벨", game.level], ["보스", game.slain], ["벽돌", game.broken]].map(([label, value]) => (
+                  <div key={label} className="rounded-xl bg-slate-700 py-2">
+                    <dt className="text-[0.7rem] font-bold text-slate-400">{label}</dt>
+                    <dd className="text-lg font-black tabular-nums text-strong">{value.toLocaleString()}</dd>
+                  </div>
+                ))}
+              </dl>
               <div className="mt-3 flex justify-center"><BuildStrip perks={game.perks} /></div>
               <button
                 onClick={restart}

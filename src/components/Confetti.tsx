@@ -62,17 +62,22 @@ export default function Confetti({
     }));
 
     const start = performance.now();
+    let last = start;
+    let fadeTimer: number | undefined;
 
     const loop = (t: number) => {
       const dt = t - start;
+      // 60Hz 한 프레임을 1 로 센다. 화면 주사율이 달라도 같은 빠르기로 떨어진다
+      const step = Math.min(3, Math.max(0, t - last) * 0.06);
+      last = t;
       ctx.clearRect(0, 0, w, h);
 
       if (dt <= duration) {
         parts.forEach((p) => {
-          p.vy += p.g;
-          p.x += p.vx;
-          p.y += p.vy;
-          p.r += p.vr;
+          p.vy += p.g * step;
+          p.x += p.vx * step;
+          p.y += p.vy * step;
+          p.r += p.vr * step;
           ctx.save();
           ctx.translate(p.x, p.y);
           ctx.rotate(p.r);
@@ -85,7 +90,7 @@ export default function Confetti({
       } else {
         // 종료: 페이드아웃 → 클린업
         if (fadeOutMs > 0) {
-          setTimeout(cleanup, fadeOutMs);
+          fadeTimer = window.setTimeout(cleanup, fadeOutMs);
         } else {
           cleanup();
         }
@@ -106,6 +111,7 @@ export default function Confetti({
     rafRef.current = requestAnimationFrame(loop);
 
     return () => {
+      window.clearTimeout(fadeTimer);
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
       ctx.clearRect(0, 0, w, h);

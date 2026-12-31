@@ -29,6 +29,7 @@ export default function NamePickerPage() {
   const switchedAtRef = useRef(-TAP_GUARD_MS);
   const [names, setNames] = useState<string[]>([]);
   const [input, setInput] = useState("");
+  const [notice, setNotice] = useState(""); // 넣지 못한 이름이 있는 이유
   const [picks, setPicks] = useState(1);
 
   /** 이미 뽑혀서 통에서 빠진 이름 */
@@ -53,21 +54,35 @@ export default function NamePickerPage() {
   const addNames = () => {
     if (picking) return;
     const next = [...names];
+    // 넣지 못한 이름은 입력칸에 남기고 이유를 알린다. 조용히 빼면 빠진 채로 뽑게 된다
+    const left: string[] = [];
+    let reason = "";
     for (const token of input.split(",")) {
-      const name = token.trim().slice(0, NAME_MAX);
-      if (name && !next.includes(name) && next.length < MAX_NAMES) next.push(name);
+      const name = token.trim();
+      if (!name) continue;
+      const problem =
+        name.length > NAME_MAX ? `이름은 ${NAME_MAX}자까지 넣을 수 있어요`
+        : next.includes(name) ? `"${name}" 이름이 이미 있어요. 구분되게 적어 주세요`
+        : next.length >= MAX_NAMES ? `${MAX_NAMES}명까지 넣을 수 있어요`
+        : "";
+      if (problem) {
+        left.push(name);
+        reason ||= problem;
+      } else next.push(name);
     }
+    setInput(left.join(", "));
+    setNotice(reason);
     if (next.length > names.length) {
       setNames(next);
-      setInput("");
       clearRound();
     }
-    // 중복이라 추가되지 않았더라도 포커스는 유지한다 (모바일 키보드가 닫히지 않게)
+    // 추가되지 않았더라도 포커스는 유지한다 (모바일 키보드가 닫히지 않게)
     inputRef.current?.focus();
   };
 
   const removeName = (name: string) => {
     setNames(names.filter((n) => n !== name));
+    setNotice("");
     clearRound();
   };
 
@@ -76,6 +91,7 @@ export default function NamePickerPage() {
   const draw = (from: string[]) => {
     if (picking || from.length === 0 || tappedTooSoon()) return;
     switchedAtRef.current = performance.now();
+    setNotice("");
     // 당첨자는 연출과 상관없이 여기서 고르게 정한다
     const winners = shuffle(from).slice(0, pickCount);
     setOut(names.filter((n) => !from.includes(n)));
@@ -100,7 +116,10 @@ export default function NamePickerPage() {
           <input
             ref={inputRef}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setNotice("");
+            }}
             onKeyDown={(e) => {
               // 한글 조합 중의 Enter 는 글자 확정이므로 무시한다
               if (e.key === "Enter" && !e.nativeEvent.isComposing) addNames();
@@ -147,21 +166,30 @@ export default function NamePickerPage() {
                 </li>
               ))}
             </ul>
-            <button
-              onClick={() => {
-                setNames([]);
-                clearRound();
-              }}
-              disabled={picking}
-              className="h-8 shrink-0 text-xs font-semibold text-slate-400 hover:text-strong disabled:opacity-40"
-            >
-              전체삭제
-            </button>
+            <div className="flex shrink-0 flex-col items-end text-xs font-semibold text-slate-400">
+              <span className="flex h-8 items-center tabular-nums">{names.length}/{MAX_NAMES}명</span>
+              <button
+                onClick={() => {
+                  setNames([]);
+                  setNotice("");
+                  clearRound();
+                }}
+                disabled={picking}
+                className="h-8 hover:text-strong disabled:opacity-40"
+              >
+                전체삭제
+              </button>
+            </div>
           </div>
         )}
 
         <div className="relative h-[calc(100dvh-18.5rem)] min-h-64">
           <NamePickStage slips={slips} job={job} onReveal={(i) => setRevealed(i + 1)} onDone={finish} />
+
+          {/* 통 위에 띄워 안내가 나와도 통이 움직이지 않게 한다 */}
+          <p className="pointer-events-none absolute inset-x-0 top-0 z-10 text-center text-sm font-bold text-rose-500" aria-live="polite">
+            {notice}
+          </p>
 
           {/* 결과 쪽지보다 먼저 두어 색종이가 이름을 가리지 않게 한다 */}
           <div className="pointer-events-none absolute -inset-x-4 -top-20 bottom-0">

@@ -2,10 +2,10 @@ import LeaderboardPanel from "./LeaderboardPanel";
 import { fetchTowerLeaderboard } from "../lib/tower";
 
 const fetchRows = async () =>
-  ((await fetchTowerLeaderboard()) ?? []).map((row) => ({
+  (await fetchTowerLeaderboard())?.map((row) => ({
     ...row,
     record: `${row.floors}층 · 완벽 ${row.perfects}번`,
-  }));
+  })) ?? null;
 
 export default function TowerLeaderboardPanel() {
   return (

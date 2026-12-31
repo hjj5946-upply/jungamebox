@@ -2,7 +2,7 @@ import LeaderboardPanel from "./LeaderboardPanel";
 import { fetchReflexLeaderboard } from "../lib/reflex";
 
 const fetchRows = async () =>
-  (await fetchReflexLeaderboard()).map((row) => ({ ...row, record: `${row.latency_ms} ms` }));
+  (await fetchReflexLeaderboard())?.map((row) => ({ ...row, record: `${row.latency_ms} ms` })) ?? null;
 
 export default function ReflexLeaderboardPanel() {
   return (

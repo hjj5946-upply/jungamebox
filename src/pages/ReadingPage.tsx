@@ -34,7 +34,8 @@ function OnAirTime({ startedAt }: { startedAt: number }) {
     });
     return () => cancelAnimationFrame(raf);
   }, []);
-  return <>{(Math.max(0, now - startedAt) / 1000).toFixed(2)}</>;
+  // 매 프레임 바뀌므로 화면 낭독기는 읽지 않게 한다
+  return <span aria-hidden="true">{(Math.max(0, now - startedAt) / 1000).toFixed(2)}</span>;
 }
 
 function RatingCounter({ percent }: { percent: number }) {
@@ -52,7 +53,8 @@ function RatingCounter({ percent }: { percent: number }) {
 
   return (
     <div className="w-full">
-      <p className="text-6xl font-black tabular-nums text-strong [@media(max-height:640px)]:text-5xl">
+      <span className="sr-only">{percent.toFixed(1)}%</span>
+      <p aria-hidden="true" className="text-6xl font-black tabular-nums text-strong [@media(max-height:640px)]:text-5xl">
         {shown.toFixed(1)}
         <span className="text-3xl">%</span>
       </p>
@@ -72,6 +74,7 @@ export default function ReadingPage() {
   const [result, setResult] = useState<{ seconds: number; rating: Rating; record: boolean } | null>(null);
   const [bests, setBests] = useState(readBests);
   const changedAtRef = useRef(0);
+  const downAtRef = useRef(0); // 지금 누르고 있는 것이 언제 시작됐는지
 
   const go = (next: Phase) => {
     changedAtRef.current = performance.now();
@@ -128,10 +131,16 @@ export default function ReadingPage() {
     go("accident");
   };
 
-  /** 화면이 막 바뀌었으면 무시한다 */
-  const guarded = (run: () => void) => () => {
-    if (performance.now() - changedAtRef.current > TAP_GUARD_MS) run();
-  };
+  /** 화면이 막 바뀌었거나, 바뀌기 전부터 누르고 있던 손을 뗀 것이면 무시한다 */
+  const guarded = (run: () => void) => ({
+    onPointerDown: () => {
+      downAtRef.current = performance.now();
+    },
+    onClick: (e: { detail: number }) => {
+      const at = e.detail === 0 ? performance.now() : downAtRef.current; // detail 0 = 키보드
+      if (at - changedAtRef.current > TAP_GUARD_MS) run();
+    },
+  });
   // 읽기를 끝낸 순간을 정확히 재야 하므로 누르는 순간에 처리한다
   const press = (run: (at: number) => void) => ({
     onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
@@ -160,10 +169,10 @@ export default function ReadingPage() {
             <p className="mt-3 px-6 text-sm text-white/60">“{phrase.text}”</p>
           </div>
           <div className="absolute inset-x-4 bottom-6 flex gap-2">
-            <button onClick={guarded(() => change(difficulty))} className="flex-1 rounded-2xl bg-black/80 py-4 font-bold text-white">
+            <button {...guarded(() => change(difficulty))} className="flex-1 rounded-2xl bg-black/80 py-4 font-bold text-white">
               다른 뉴스
             </button>
-            <button onClick={guarded(start)} className="flex-1 rounded-2xl bg-red-600 py-4 font-bold text-white transition active:scale-95">
+            <button {...guarded(start)} className="flex-1 rounded-2xl bg-red-600 py-4 font-bold text-white transition active:scale-95">
               다시 생방송
             </button>
           </div>
@@ -265,14 +274,14 @@ export default function ReadingPage() {
           ) : (
             <>
               <button
-                onClick={guarded(() => change(difficulty))}
+                {...guarded(() => change(difficulty))}
                 disabled={phase === "count"}
                 className="flex-1 rounded-2xl bg-slate-700 py-5 font-bold text-strong transition-colors hover:bg-slate-600 disabled:opacity-40"
               >
                 다른 뉴스
               </button>
               <button
-                onClick={guarded(start)}
+                {...guarded(start)}
                 disabled={phase === "count"}
                 className="flex-[2] rounded-2xl bg-red-600 py-5 text-xl font-black text-white transition active:scale-95 disabled:opacity-40"
               >

@@ -108,7 +108,9 @@ export function readBest() {
   }
 }
 
+/** 다른 탭에서 세운 더 좋은 기록은 덮지 않는다 */
 export function writeBest(best: number) {
+  if (best <= readBest()) return;
   try {
     localStorage.setItem(BEST_KEY, String(best));
   } catch {

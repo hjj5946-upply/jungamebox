@@ -4,6 +4,7 @@ import GameLayout from "../layouts/GameLayout";
 import CardStage, { type CardStageHandle, type Phase } from "../components/cards/CardStage";
 import { cardName, cardTier, createDeck, DECK_SIZE, SUITS, type Card } from "../components/cards/cards";
 
+const TAP_GUARD_MS = 600; // 마지막 카드를 넘기며 연달아 누른 탭이 "새로 섞기"에 들어가지 않게
 const FAN_SIZE = 9; // 부채꼴로 보여 주는 최근 카드 수
 const PEEK_TEXT = ["카드를 천천히 밀어 들춰 보세요", "살살… 조금만 더…", "이제 넘어가요!"];
 
@@ -27,6 +28,7 @@ function MiniCard({ card }: { card: Card }) {
 
 export default function CardPage() {
   const stageRef = useRef<CardStageHandle>(null);
+  const upAtRef = useRef(0); // 카드가 다 펼쳐진 시각
   const [round, setRound] = useState(() => ({ id: 0, deck: createDeck() }));
   // 다 펼쳐진 카드 수. 넘어가는 도중에는 늘지 않아 결과가 먼저 보이지 않는다
   const [opened, setOpened] = useState(0);
@@ -56,8 +58,16 @@ export default function CardPage() {
     setListOpen(false);
   };
 
+  const handlePhase = (next: Phase) => {
+    if (next === "up") upAtRef.current = performance.now();
+    setPhase(next);
+  };
+  const resetGuarded = () => {
+    if (performance.now() - upAtRef.current > TAP_GUARD_MS) reset();
+  };
+
   const main = finished
-    ? { label: "새로 섞기", run: reset, on: phase === "up" }
+    ? { label: "새로 섞기", run: resetGuarded, on: phase === "up" }
     : showing
       ? { label: "다음 카드", run: () => stageRef.current?.next(), on: phase === "up" }
       : { label: "바로 뒤집기", run: () => stageRef.current?.open(), on: phase === "down" };
@@ -83,7 +93,7 @@ export default function CardPage() {
           key={round.id}
           ref={stageRef}
           deck={round.deck}
-          onPhase={setPhase}
+          onPhase={handlePhase}
           onOpened={() => setOpened((n) => n + 1)}
           onPeek={setPeek}
         />

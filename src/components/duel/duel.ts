@@ -14,6 +14,9 @@ export const RIVALS: Rival[] = [
   { name: "고양이", emoji: "🐱", ms: 190, taunt: "인간 주제에 냥?", lose: "봐준 거다냥" },
 ];
 
+/** 사람이 보고 누를 수 있는 가장 빠른 시간. 이보다 빠르면 찍어서 누른 것으로 본다 */
+export const MIN_REACTION_MS = 100;
+
 const MIN_DELAY = 800; // 하한: 시작 직후 곧바로 뜨는 것만 막는다
 const MAX_DELAY = 7000; // 상한: 드물게만 닿는 꼬리 끝
 const MEAN_EXTRA = 1600; // 하한 위에 더해지는 지수분포의 평균
@@ -43,7 +46,7 @@ export function readDuel(): DuelSave {
     const best = saved?.best;
     const beaten = saved?.beaten;
     return {
-      best: typeof best === "number" && best > 0 ? best : null,
+      best: typeof best === "number" && best >= MIN_REACTION_MS ? best : null,
       beaten: typeof beaten === "number" ? Math.min(RIVALS.length, Math.max(0, Math.floor(beaten))) : 0,
     };
   } catch {

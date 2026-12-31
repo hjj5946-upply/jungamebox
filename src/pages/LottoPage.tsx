@@ -17,6 +17,7 @@ import { createSparks, syncNeonTheme } from "../lib/neon";
  */
 
 /* ────────────── 게임 규칙 ────────────── */
+const TAP_GUARD_MS = 600; // 추첨이 끝나는 순간 누른 탭이 새 버튼에 들어가 결과를 지우지 않게
 const MAX_GAMES = 5;
 const GAME_LABELS = ["A", "B", "C", "D", "E"];
 const POOL = 45; // 1 ~ 45
@@ -279,6 +280,7 @@ export default function LottoPage() {
   const rafRef = useRef<number | null>(null);
   const sessionRef = useRef<Session | null>(null);
   const phaseRef = useRef<Phase>("idle");
+  const doneAtRef = useRef(-TAP_GUARD_MS); // 추첨이 끝난 시각
   const gameCountRef = useRef(1);
   /* 리사이즈하면 캔버스가 지워지므로 다시 그려야 한다. render 는 아래에서
    * 정의되므로 ref 로 우회한다 (첫 measure 때는 no-op 이고, 직후의
@@ -639,6 +641,7 @@ export default function LottoPage() {
     settle(false);
     sessionRef.current = null;
     phaseRef.current = "done";
+    doneAtRef.current = performance.now();
     setPhase("done");
     setActiveLabel(null);
     if (rafRef.current !== null) {
@@ -651,6 +654,7 @@ export default function LottoPage() {
   const startDraw = useCallback(() => {
     const world = worldRef.current;
     if (!world || phaseRef.current === "drawing") return;
+    if (performance.now() - doneAtRef.current < TAP_GUARD_MS) return;
 
     const count = gameCountRef.current;
     sessionRef.current = {
@@ -802,6 +806,7 @@ export default function LottoPage() {
             settle(false);
             sessionRef.current = null;
             phaseRef.current = "done";
+            doneAtRef.current = performance.now();
             setPhase("done");
             setActiveLabel(null);
             render();
@@ -827,6 +832,7 @@ export default function LottoPage() {
   }, [fillBalls, settle, render]);
 
   const reset = useCallback(() => {
+    if (performance.now() - doneAtRef.current < TAP_GUARD_MS) return;
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;

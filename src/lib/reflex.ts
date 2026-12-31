@@ -19,9 +19,9 @@ export async function recordReflexScore(latencyMs: number, nickname: string) {
     }
 }
 
-// 랭킹 조회: 가장 빠른 10개
-export async function fetchReflexLeaderboard(): Promise<ReflexRank[]> {
-  if (!supabase) return [];
+// 랭킹 조회: 가장 빠른 10개. 불러오지 못하면 null (기록이 없는 것과 구분한다)
+export async function fetchReflexLeaderboard(): Promise<ReflexRank[] | null> {
+  if (!supabase) return null;
   const { data, error } = await supabase
     .from("reflex_scores")
     .select("id, latency_ms, nickname, created_at")
@@ -31,7 +31,7 @@ export async function fetchReflexLeaderboard(): Promise<ReflexRank[]> {
 
   if (error) {
     console.error("[Reflex] fetchReflexLeaderboard error", error);
-    return [];
+    return null;
   }
   return data ?? [];
 }

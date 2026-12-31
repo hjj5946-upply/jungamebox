@@ -124,6 +124,7 @@ export default function RoulettePage() {
         <CarnivalWheel
           ref={wheelRef}
           names={active.map((e) => e.name)}
+          roster={entries}
           bottom={panelHeight}
           onBox={setBox}
           onStart={start}

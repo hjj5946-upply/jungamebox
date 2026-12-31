@@ -82,7 +82,8 @@ export default function JellyFactoryPage() {
       if (fever > 0) gaugeRef.current = 0;
       else if (now - tappedAtRef.current > IDLE_MS) gaugeRef.current = Math.max(0, gaugeRef.current - dt * 0.0002);
       setMode({ fever, golden: Math.max(0, goldenUntilRef.current - now), gauge: gaugeRef.current });
-      if (now - savedAt > SAVE_MS) save();
+      // 창 두 개를 나란히 띄웠을 때 쓰지 않는 창이 진행을 덮지 않게 한다
+      if (now - savedAt > SAVE_MS && document.hasFocus()) save();
     };
 
     const onVisible = () => {
@@ -105,10 +106,12 @@ export default function JellyFactoryPage() {
     const timer = window.setInterval(step, TICK_MS);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("storage", onStorage);
+    window.addEventListener("blur", save);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener("blur", save);
       if (!document.hidden) save();
     };
   }, [update]);

@@ -382,6 +382,7 @@ function suffixOf(group: number) {
 
 /** 가진 돈처럼 넓은 자리. 100억 전까지는 모두 적고, 넘으면 긴 숫자는 그대로 두고 단위만 올린다 */
 export function formatLong(value: number) {
+  if (!Number.isFinite(value)) return "∞"; // 그대로 두면 아래 반복이 끝나지 않는다
   let group = 0;
   let rest = value;
   while (rest >= 1e10) {
@@ -393,10 +394,12 @@ export function formatLong(value: number) {
 
 /** 버튼처럼 좁은 자리. 1234567 → 1.23M. 가진 돈이 부풀어 보이지 않게 버림한다 */
 export function formatCoins(value: number) {
+  if (!Number.isFinite(value)) return "∞";
   if (value < 1e6) return Math.floor(value).toLocaleString();
   let group = 0;
   let rest = value;
-  while (rest >= 1000) {
+  // 나누다 생긴 오차로 1000 바로 아래에 걸리면 단위가 올라가지 않으므로 조금 여유를 둔다
+  while (rest >= 1000 - 1e-9) {
     rest /= 1000;
     group++;
   }
@@ -437,7 +440,7 @@ export function readFactory(): Factory | null {
       total,
       run: Math.max(coins, amountOf(saved.run)),
       counts: listOf(saved.counts, MACHINES.length, () => 4000),
-      level: Math.max(1, wholeOf(saved.level, 5000)),
+      level: Math.max(1, wholeOf(saved.level, 4000)),
       form: wholeOf(saved.form, FORMS.length - 1),
       candy: wholeOf(saved.candy),
       stars: wholeOf(saved.stars),

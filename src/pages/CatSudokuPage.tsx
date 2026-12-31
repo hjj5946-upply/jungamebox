@@ -753,7 +753,9 @@ type Bests = Partial<Record<BoardSize, number>>;
 function readBests(): Bests {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(BEST_KEY) ?? "{}");
-    return saved && typeof saved === "object" ? (saved as Bests) : {};
+    if (!saved || typeof saved !== "object") return {};
+    // 0초는 예전 버전의 오류로 남은 값이라 버린다
+    return Object.fromEntries(Object.entries(saved).filter(([, sec]) => Number.isFinite(sec) && sec > 0)) as Bests;
   } catch {
     return {};
   }
@@ -1037,18 +1039,21 @@ export default function CatSudokuPage() {
     return () => window.clearTimeout(id);
   }, [failed]);
 
-  // "다시 풀기" — 같은 판을 처음부터. 힌트는 판 기준으로 1번이므로 여기서 복구하지 않는다
-  // (되돌려 주면 다시 풀기를 눌러 가며 정답을 계속 열어볼 수 있다).
+  // "다시 풀기" — 같은 판의 표시만 모두 지운다. 시간, 기회, 힌트는 판 기준이므로 여기서 복구하지 않는다
+  // (되돌려 주면 다시 풀기를 눌러 가며 정답을 찍어 보거나, 외운 답으로 기록을 줄일 수 있다).
   const resetBoard = (total: number) => {
     setMarks(new Array<Mark>(total).fill(0));
-    setMistakes(0);
-    setElapsed(0);
-    elapsedMsRef.current = 0;
-    setConfetti(false);
     setFound(null);
-    setCleared(false);
-    setIsRecord(false);
     lastTapRef.current = null;
+  };
+
+  // 판을 함께 비운다. 다 푼 판이 남아 있으면 크기를 고르는 순간 새 크기를 깬 것으로 처리된다
+  const chooseSize = () => {
+    setSize(null);
+    setPuzzle(null);
+    setMarks([]);
+    setCleared(false);
+    setConfetti(false);
   };
 
   const tryPlaceCat = (idx: number) => {
@@ -1116,6 +1121,11 @@ export default function CatSudokuPage() {
   const handlePointerMove = (e: ReactPointerEvent) => {
     const drag = dragRef.current;
     if (!drag || !puzzle || won || failed) return;
+    // 판 밖에서 마우스를 놓으면 pointerup 이 오지 않는다. 버튼을 뗀 채 돌아왔으면 드래그를 끝낸다
+    if (e.pointerType === "mouse" && e.buttons === 0) {
+      dragRef.current = null;
+      return;
+    }
     const idx = cellAt(e.clientX, e.clientY);
     if (idx === null || idx === drag.last) return;
 
@@ -1345,7 +1355,7 @@ export default function CatSudokuPage() {
             </div>
             <button
               type="button"
-              onClick={() => setSize(null)}
+              onClick={chooseSize}
               className="shrink-0 rounded-md bg-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-600"
             >
               난이도 변경
@@ -1398,7 +1408,7 @@ export default function CatSudokuPage() {
                   type="button"
                   onClick={() => handleCell(idx)}
                   data-cell={idx}
-                  aria-label={`${r + 1}행 ${c + 1}열`}
+                  aria-label={`${r + 1}행 ${c + 1}열, ${g + 1}번 색, ${isWrong ? "고양이 없음" : mark === 2 ? "고양이" : mark === 1 ? "X 표시" : "빈칸"}`}
                   className={`flex h-full w-full min-h-0 min-w-0 touch-none select-none items-center justify-center rounded-md p-0 transition active:brightness-90 ${cellClasses}`}
                 >
                   {isWrong ? (
@@ -1442,7 +1452,7 @@ export default function CatSudokuPage() {
             <button
               type="button"
               onClick={() => resetBoard(n * n)}
-              disabled={failed}
+              disabled={won || failed}
               className="flex items-center justify-center gap-1.5 rounded-md bg-slate-900 px-2 py-2.5 text-sm font-semibold text-slate-100 shadow-sm transition hover:bg-slate-700 disabled:opacity-40"
             >
               <RotateCcw size={16} /> 다시 풀기
@@ -1514,7 +1524,7 @@ export default function CatSudokuPage() {
             </button>
             <button
               type="button"
-              onClick={() => setSize(null)}
+              onClick={chooseSize}
               className="mt-2 w-full rounded-xl bg-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-100 transition hover:bg-slate-600"
             >
               판 크기 다시 선택

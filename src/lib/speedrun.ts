@@ -29,7 +29,7 @@ export async function recordSpeedScore(
   }
 
   const rows = await fetchSpeedLeaderboard();
-  if (rows.length === 0) return { status: "unknown" };
+  if (!rows?.length) return { status: "unknown" };
 
   const index = rows.findIndex(
     (row) => row.elapsed_ms === elapsedMs && row.nickname === nickname
@@ -37,9 +37,9 @@ export async function recordSpeedScore(
   return index === -1 ? { status: "out" } : { status: "ranked", rank: index + 1 };
 }
 
-// 랭킹 조회: 가장 빠른 10개
-export async function fetchSpeedLeaderboard(): Promise<SpeedRank[]> {
-  if (!supabase) return [];
+// 랭킹 조회: 가장 빠른 10개. 불러오지 못하면 null (기록이 없는 것과 구분한다)
+export async function fetchSpeedLeaderboard(): Promise<SpeedRank[] | null> {
+  if (!supabase) return null;
   const { data, error } = await supabase
     .from("speed_scores")
     .select("id, elapsed_ms, nickname, created_at")
@@ -49,7 +49,7 @@ export async function fetchSpeedLeaderboard(): Promise<SpeedRank[]> {
 
   if (error) {
     console.error("[Speed] fetchSpeedLeaderboard error", error);
-    return [];
+    return null;
   }
   return data ?? [];
 }

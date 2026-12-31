@@ -13,22 +13,22 @@ type LeaderboardPanelProps = {
   recordColor: string;
   /** 순위를 매기는 기준 안내 */
   note?: string;
-  /** 렌더마다 새로 만들지 않은 함수를 넘긴다(바뀌면 다시 조회한다) */
-  fetchRows: () => Promise<LeaderboardRow[]>;
+  /** 렌더마다 새로 만들지 않은 함수를 넘긴다(바뀌면 다시 조회한다). 불러오지 못하면 null */
+  fetchRows: () => Promise<LeaderboardRow[] | null>;
 };
 
 /** 상위 10위 랭킹 패널. 게임별 패널이 제목과 기록 형식만 정해서 쓴다. */
 export default function LeaderboardPanel({ title, recordColor, note = "값이 작을수록 빠른 기록입니다", fetchRows }: LeaderboardPanelProps) {
-  const [rows, setRows] = useState<LeaderboardRow[]>([]);
+  const [rows, setRows] = useState<LeaderboardRow[] | null>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
-      const data = await fetchRows().catch((error): LeaderboardRow[] => {
+      const data = await fetchRows().catch((error): null => {
         console.error("[Leaderboard] 랭킹을 불러오지 못했습니다.", error);
-        return [];
+        return null;
       });
       if (cancelled) return;
       setRows(data);
@@ -50,11 +50,15 @@ export default function LeaderboardPanel({ title, recordColor, note = "값이 �
 
       {loading && <p className="text-[12px] text-slate-400">불러오는 중…</p>}
 
-      {!loading && rows.length === 0 && (
+      {!loading && rows === null && (
+        <p className="text-[12px] text-slate-400">랭킹을 불러오지 못했어요. 잠시 후 다시 열어 주세요.</p>
+      )}
+
+      {!loading && rows?.length === 0 && (
         <p className="text-[12px] text-slate-400">아직 기록이 없습니다.</p>
       )}
 
-      {!loading && rows.length > 0 && (
+      {!loading && rows !== null && rows.length > 0 && (
         <ul className="space-y-1">
           {rows.map((row, idx) => {
             const rank = idx + 1;

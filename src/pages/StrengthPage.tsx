@@ -29,6 +29,7 @@ export default function StrengthPage() {
   const idRef = useRef(0);
   // 같은 자리의 버튼이 바뀐 시각. 연달아 누른 탭이 새 버튼에 들어가지 않게 한다
   const switchedAtRef = useRef(-TAP_GUARD_MS);
+  const missedRef = useRef(false); // 망치질하는 동안 다른 탭에서 바뀌었는지
   const [save, setSave] = useState(readForge);
   const [job, setJob] = useState<ForgeJob | null>(null);
   const [asking, setAsking] = useState<"sell" | "reset" | null>(null);
@@ -58,9 +59,13 @@ export default function StrengthPage() {
 
   // 다른 탭에서 진행한 내용을 따라간다. 오래된 탭이 저장된 진행을 덮어쓰지 않게 한다
   useEffect(() => {
-    if (busy) return;
     const follow = (event: StorageEvent) => {
       if (event.key !== FORGE_KEY && event.key !== null) return;
+      // 망치질하는 동안에는 미뤘다가 끝나면 읽는다(handleDone)
+      if (busy) {
+        missedRef.current = true;
+        return;
+      }
       setSave(readForge());
       setAsking(null);
       setNotice(null);
@@ -94,6 +99,10 @@ export default function StrengthPage() {
   const handleDone = () => {
     if (save.broken) switchedAtRef.current = performance.now();
     setJob(null);
+    if (missedRef.current) {
+      missedRef.current = false;
+      setSave(readForge());
+    }
   };
 
   const protect = () => {
