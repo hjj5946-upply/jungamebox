@@ -1,5 +1,5 @@
-import { Crosshair, RotateCcw, Skull, Trophy } from "lucide-react";
-import { BOSS_EVERY, FOCUS_MAX, xpFor, type Game } from "./engine";
+import { RotateCcw, Skull, Trophy } from "lucide-react";
+import { BOSS_EVERY, xpFor, type Game } from "./engine";
 import { ZONES } from "./field";
 import { ZONE_LOOKS } from "./looks";
 
@@ -61,24 +61,6 @@ export function BrickHud({ game, best, level, xp, fresh, locked, onRestart }: {
           <span className="block h-full rounded-full bg-pink-500 transition-[width] duration-200" style={{ width: `${Math.min(100, (xp / xpFor(level)) * 100)}%` }} />
         </span>
       </div>
-    </div>
-  );
-}
-
-/** 집중 사격 게이지. 가득 차면 공이 나는 동안 판을 눌러 쓴다 */
-export function FocusGauge({ focus, flying }: { focus: number; flying: boolean }) {
-  const full = focus >= FOCUS_MAX;
-  const now = full && flying;
-  return (
-    <div className={`relative flex h-10 min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-2xl bg-slate-800 px-3 ring-1 ${now ? "ring-2 ring-amber-500" : "ring-veil/10"}`}>
-      <span
-        className={`absolute inset-y-0 left-0 transition-[width] duration-200 ${full ? "bg-amber-400" : "bg-amber-400/40"}`}
-        style={{ width: `${(focus / FOCUS_MAX) * 100}%` }}
-      />
-      <Crosshair size={19} strokeWidth={2.6} className={`relative shrink-0 ${full ? "text-black" : "text-slate-400"} ${now ? "animate-spin" : ""}`} />
-      <span className={`relative truncate text-[0.8rem] font-extrabold ${full ? "text-black" : "text-slate-300"}`}>
-        {now ? "노릴 곳을 누르세요!" : full ? "집중 사격 준비 완료" : "집중 사격"}
-      </span>
     </div>
   );
 }

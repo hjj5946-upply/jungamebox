@@ -7,7 +7,7 @@ export const FAMILIES = {
   bolt: { name: "번개", bonus: "번개가 대각선으로도 침", master: "번개 피해 2배" },
   fire: { name: "불", bonus: "불붙은 벽돌은 공 피해 +50%", master: "불이 남은 체력의 15%를 더 태움" },
   ice: { name: "얼음", bonus: "언 벽돌은 특성을 못 씀", master: "안 내려올 확률 +15%" },
-  wall: { name: "장벽", bonus: "매 턴 장벽 +3 회복", master: "부딪히는 피해 절반" },
+  wall: { name: "장벽", bonus: "매 턴 장벽 +2 회복", master: "부딪히는 피해 절반" },
 } as const;
 export type Family = keyof typeof FAMILIES;
 export const SET_AT = 3;
@@ -54,14 +54,14 @@ export const PERKS = [
   { id: "zero", name: "절대 영도", family: "ice", rarity: "legend", max: 3, effect: (lv: number) => `쏠 때마다 벽돌 ${lv * 4}개를 얼려요` },
 
   { id: "wallHp", name: "튼튼한 장벽", family: "wall", rarity: "common", max: ENDLESS, effect: () => "최대 체력 +25, 바로 회복" },
-  { id: "repair", name: "자동 수리", family: "wall", rarity: "common", max: 5, effect: (lv: number) => `매 턴 장벽 +${lv * 2}` },
+  { id: "repair", name: "자동 수리", family: "wall", rarity: "common", max: 5, effect: (lv: number) => `매 턴 장벽 +${lv}` },
   { id: "intercept", name: "요격", family: "wall", rarity: "rare", max: 4, effect: (lv: number) => `포탄을 ${lv * 18}%로 막아요` },
   { id: "sweep", name: "긴급 청소", family: "wall", rarity: "rare", max: 5, effect: () => "아래 벽돌 두 줄을 지금 지워요" },
-  { id: "fortress", name: "강철 성벽", family: "wall", rarity: "legend", max: ENDLESS, effect: () => "최대 체력 +60, 모두 회복" },
+  { id: "fortress", name: "강철 성벽", family: "wall", rarity: "legend", max: ENDLESS, effect: () => "최대 체력 +60, 그만큼 회복" },
 
   // 저장된 판이 번호로 강화를 기억하므로 새 강화는 언제나 끝에 더한다
   { id: "gateRate", name: "쌍둥이 문", family: "ball", rarity: "common", max: 4, effect: (lv: number) => `×2 문 +${lv * 8}%` },
-  { id: "focus", name: "명사수", family: "power", rarity: "rare", max: 3, effect: (lv: number) => `집중 사격이 ${lv * 40}% 빨리 차요` },
+  { id: "focus", name: "쇠구슬", family: "power", rarity: "rare", max: 3, effect: (lv: number) => `공 피해 +${lv * 20}%` },
 
   // 진화. 재료가 모이면 반드시 카드로 나온다
   { id: "galaxy", name: "은하수", family: "ball", rarity: "evolve", max: 1, effect: () => "맞힐 때마다 6%로 공이 둘로 늘어요" },

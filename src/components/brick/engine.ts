@@ -17,40 +17,42 @@ const ITEM_RADIUS = 0.3;
 const BUMPER_RADIUS = 0.36;
 /** 문으로 늘어나는 공까지 합친 한도. 넘으면 문이 더 늘리지 않는다 */
 const MAX_BALLS = 400;
-/** 범퍼에 튕기거나 집중 사격으로 모인 공이 다음에 한 번 주는 피해 */
+/** 범퍼나 화살표에 튕긴 공이 다음에 한 번 주는 피해 */
 const BOOST = 2;
-/** 한 번 쏘아 이만큼 깨면 공이 다 떨어질 때까지 폭주한다 */
-export const FEVER_AT = 12;
-const FEVER_POWER = 1.5;
-export const FOCUS_MAX = 100;
 /** 옆으로만 튕기는 공이 없도록 세로 속도를 이만큼은 남긴다 */
 const MIN_VY = 0.1;
 /** 이만큼 지나면(초) 남은 공을 모두 거둔다. 좁은 틈에 갇힌 공 때문에 끝나지 않는 일을 막는다 */
 const FLY_MAX = 16;
 const START_BALLS = 6;
-const WALL = 100;
-/** 폭탄, 번개, 불의 세기. 벽돌 체력보다 천천히 자라서 뒤로 갈수록 강화가 필요해진다 */
+/** 장벽 체력. 초반 포탄 한 발이 체감되도록 낮게 잡는다 */
+const WALL = 90;
+/** 폭탄, 번개, 불의 세기 */
 const forceAt = (round: number) => 1 + round * (1 + round / 30);
-export const hpAt = (round: number) => Math.ceil(forceAt(round) * 1.1 ** round);
+/**
+ * 벽돌 체력. 첫 라운드부터 한 턴에 판을 비우지 못하도록 바닥을 올리고,
+ * 뒤로 갈수록 덜 가파르게 올려 공 피해에 따라잡히는 절벽을 없앤다.
+ */
+export const hpAt = (round: number) => Math.ceil((1.5 + round * (1 + round / 26)) * 1.08 ** round);
 /** 보스 체력이 그 라운드 벽돌의 몇 배인지 */
 const bossScale = (round: number) => 10 + round;
 /** 분노하는 순간부터 그 턴이 끝날 때까지 받는 피해. 한 번에 끝나지 않게 한다 */
 const GUARD = 0.2;
-/** 다음 레벨까지 필요한 경험치. 레벨에는 끝이 없고, 뒤로 갈수록 천천히 오른다 */
-export const xpFor = (level: number) => 7 + level;
+/** 다음 레벨까지 필요한 경험치. 레벨에는 끝이 없다. 두세 라운드에 한 번만 카드가 뜨도록 가파르게 잡는다 */
+export const xpFor = (level: number) => 11 + level * 2;
 const BOSS_XP = 10;
-const shellDamage = (round: number) => Math.round(2 + round * 0.12);
-const crashDamage = (round: number) => Math.round(8 + round * 0.3);
+const shellDamage = (round: number) => Math.round(3 + round * 0.3);
+/** 벽돌 하나가 장벽에 닿는 것만으로 아프도록 바닥을 올린다 */
+const crashDamage = (round: number) => Math.round(12 + round * 0.9);
 
 /** 깨지면 공이 쏟아지는 pouch, 모든 벽돌을 깎는 prism. ball 부터는 깨는 것이 아니라 필드에 놓인 장치다 */
 export type Kind = "brick" | "bomb" | "bolt" | "chest" | "pouch" | "prism" | "ball" | "gate" | "bumper" | "heart" | "arrow" | "portal";
 /** 라운드가 오르면 하나씩 섞여 나오는 벽돌의 특성 */
 export const TRAITS = {
-  turret: { name: "포탑", from: 5, hint: "매 턴 장벽을 쏴요" },
-  regen: { name: "재생", from: 9, hint: "매 턴 체력을 회복해요" },
-  armor: { name: "철갑", from: 14, hint: "공 피해를 절반만 받아요" },
-  runner: { name: "돌진", from: 19, hint: "두 칸씩 내려와요" },
-  splitter: { name: "분열", from: 24, hint: "깨지면 둘로 갈라져요" },
+  turret: { name: "포탑", from: 2, hint: "매 턴 장벽을 쏴요" },
+  regen: { name: "재생", from: 6, hint: "매 턴 체력을 회복해요" },
+  armor: { name: "철갑", from: 12, hint: "공 피해를 절반만 받아요" },
+  runner: { name: "돌진", from: 18, hint: "두 칸씩 내려와요" },
+  splitter: { name: "분열", from: 23, hint: "깨지면 둘로 갈라져요" },
 } as const;
 export type Trait = keyof typeof TRAITS;
 const TRAIT_LIST = Object.keys(TRAITS) as Trait[];
@@ -102,8 +104,6 @@ export type Game = {
   rows: string[];
   /** 벽돌이 가득 쏟아질 라운드 */
   surgeAt: number;
-  /** 집중 사격 게이지. FOCUS_MAX 가 되면 쓸 수 있다 */
-  focus: number;
 };
 
 const lvOf = (perks: number[], id: PerkId) => perks[indexOfPerk[id]];
@@ -230,7 +230,7 @@ function endTurn(game: Game): Turn {
   const { perks, round } = game;
   const lv = (id: PerkId) => lvOf(perks, id);
   const max = wallMax(perks);
-  let wall = Math.min(max, game.wall + lv("repair") * 2 + (hasSet(perks, "wall") ? 3 : 0));
+  let wall = Math.min(max, game.wall + lv("repair") + (hasSet(perks, "wall") ? 2 : 0));
   const attacks: Attack[] = [];
   // 보스, 새 특성, 새 구역이 나올 차례나 벽돌이 없는 판에는 멈추지 않는다. 멈추면 그 차례가 통째로 사라진다
   const due = (round % BOSS_EVERY === 0 && !game.boss) || TRAIT_LIST.some((trait) => TRAITS[trait].from === round) || round % BOSS_EVERY === 1;
@@ -355,7 +355,7 @@ export const newGame = (): Game =>
   endTurn({
     round: 1, balls: START_BALLS, x: COLS / 2, cells: Array(COLS * ROWS).fill(null), boss: null,
     perks: PERKS.map(() => 0), level: 1, xp: 0, wall: WALL, broken: 0, slain: 0, over: false,
-    zone: 0, form: -1, rows: [], surgeAt: 1, focus: FOCUS_MAX, // 처음에는 바로 써 볼 수 있게 채워 둔다
+    zone: 0, form: -1, rows: [], surgeAt: 1,
   }).game;
 
 /* ── 한 번 쏘기 ── */
@@ -368,11 +368,9 @@ export type ShotEvent =
   | { type: "bossHit"; x: number; y: number; crit: boolean; blocked: boolean }
   | { type: "bossBreak" | "bossBurn"; boss: Boss }
   | { type: "level"; level: number }
-  | { type: "fever" }
   | { type: "evolve"; index: number }
   | { type: "rage"; boss: Boss }
   | { type: "rocket"; x: number; y: number }
-  | { type: "focus"; x: number; y: number }
   | { type: "blast"; x: number; y: number; big: boolean }
   | { type: "meteor" | "bolt" | "split" | "rebound"; x: number; y: number }
   | { type: "burn" | "item" | "swept" | "spawn" | "freeze" | "bump" | "gate" | "gateEnd" | "arrow" | "warp" | "heart" | "pouch" | "prism"; index: number };
@@ -494,7 +492,7 @@ function statsOf(perks: number[], round: number) {
   const all = hasSet(perks, "power") ? 1.25 : 1;
   return {
     radius: radiusOf(perks),
-    ball: (1 + lv("power") * 0.25) * (1 + lv("big") * 0.2) * all,
+    ball: (1 + lv("power") * 0.25 + lv("focus") * 0.2) * (1 + lv("big") * 0.2) * all,
     crit: lv("crit") * 0.07 + (isMaster(perks, "power") ? 0.2 : 0),
     critPower: 4 + lv("critPower") * 2,
     blast: force * 1.05 * (1 + lv("bombPower") * 0.4) * all,
@@ -521,7 +519,6 @@ export function createShot(game: Game, angle: number) {
   const lv = (id: PerkId) => lvOf(perks, id);
 
   let { level, xp, wall } = game;
-  let { focus } = game;
   /** 아직 고르지 않은 강화와 그것을 준 것. 보스는 전설을 준다 */
   const waiting: PickFrom[] = [];
   let pick: { cards: number[]; from: PickFrom } | null = null;
@@ -547,7 +544,6 @@ export function createShot(game: Game, angle: number) {
   let hits = 0;
   let recalled = false;
   let burned = false;
-  let fever = false;
 
   /** 소수점은 확률로 올린다 */
   const roll = (amount: number) => Math.floor(amount) + (Math.random() < amount % 1 ? 1 : 0);
@@ -569,10 +565,6 @@ export function createShot(game: Game, angle: number) {
       events.push({ type: "level", level });
     }
     openPick();
-  };
-
-  const charge = (amount: number) => {
-    focus = Math.min(FOCUS_MAX, focus + amount * (1 + lv("focus") * 0.4));
   };
 
   const hurtBoss = (amount: number) => {
@@ -649,11 +641,6 @@ export function createShot(game: Game, angle: number) {
     if (cell.hp > 0) return;
     cells[index] = null;
     broken++;
-    charge(4);
-    if (!fever && !burned && broken >= FEVER_AT) {
-      fever = true;
-      events.push({ type: "fever" });
-    }
     if (cell.kind === "chest") waiting.push("chest");
     events.push({ type: "break", index, kind: cell.kind, frost: cell.frost === true });
     if (traitOf(cell, perks) === "splitter") {
@@ -702,7 +689,7 @@ export function createShot(game: Game, angle: number) {
 
   /** 모아 둔 힘을 써서 공 하나가 이번에 주는 피해 */
   const powerOf = (ball: Ball) => {
-    const power = stats.ball * (ball.boost ? BOOST : 1) * (ball.comet ? 6 : 1) * (fever ? FEVER_POWER : 1);
+    const power = stats.ball * (ball.boost ? BOOST : 1) * (ball.comet ? 6 : 1);
     ball.boost = false;
     return power;
   };
@@ -715,7 +702,6 @@ export function createShot(game: Game, angle: number) {
     events.push({ type: "bossHit", x: ball.x, y: ball.y, crit, blocked });
     if (blocked) return;
     if (Math.random() < lv("fire") * 0.14) target.burn = true;
-    charge(0.12);
     hurtBoss(powerOf(ball) * (crit ? stats.critPower : 1));
     extra(clamp(Math.floor(ball.y), 0, ROWS - 1) * COLS + clamp(Math.floor(ball.x), 0, COLS - 1));
   };
@@ -755,21 +741,6 @@ export function createShot(game: Game, angle: number) {
     ball.vy = ((ty - ball.y) / near) * SPEED;
   };
 
-  /** 집중 사격. 날아다니는 공을 모두 (x, y) 로 돌린다 */
-  const gather = (x: number, y: number) => {
-    if (pick || recalled || focus < FOCUS_MAX || !balls.length) return false;
-    focus = 0;
-    for (const ball of balls) {
-      const far = Math.hypot(x - ball.x, y - ball.y);
-      if (far < 0.05) continue;
-      ball.vx = ((x - ball.x) / far) * SPEED;
-      ball.vy = ((y - ball.y) / far) * SPEED;
-      ball.boost = true;
-    }
-    events.push({ type: "focus", x, y });
-    return true;
-  };
-
   /** 날아다니는 공을 모두 떨어뜨린다 */
   const recall = () => {
     recalled = true;
@@ -789,15 +760,13 @@ export function createShot(game: Game, angle: number) {
     get boss() { return boss; },
     get queue() { return queue; },
     get hits() { return hits; },
+    /** 이번에 쏘아 깬 벽돌 수. 화면 가운데에 보여 준다 */
+    get broke() { return broken; },
     get landing() { return landing; },
     get perks() { return perks; },
     get level() { return level; },
     get xp() { return xp; },
     get wall() { return wall; },
-    get fever() { return fever; },
-    get focus() { return focus; },
-    get focusReady() { return focus >= FOCUS_MAX && !recalled && !pick && balls.length > 0; },
-    focusOn: gather,
     /** 레벨이 올라 고를 차례. 고를 때까지 모든 것이 멈춘다 */
     get pick() { return pick; },
     get done() { return !pick && queue === 0 && balls.length === 0 && meteors + storms + rockets === 0; },
@@ -820,7 +789,7 @@ export function createShot(game: Game, angle: number) {
         }
       }
       if (id === "wallHp") wall += 25;
-      if (id === "fortress") wall = wallMax(perks);
+      if (id === "fortress") wall = Math.min(wallMax(perks), wall + 60);
       if (id === "zero") freeze(4);
       if (id === "nuke") nuke = true;
       if (flying && id === "meteor") meteors += 3;
@@ -909,7 +878,7 @@ export function createShot(game: Game, angle: number) {
           }
           if (cells[at]?.kind === "heart") {
             cells[at] = null;
-            wall = Math.min(wallMax(perks), wall + Math.ceil(wallMax(perks) * 0.12));
+            wall = Math.min(wallMax(perks), wall + Math.ceil(wallMax(perks) * 0.07));
             events.push({ type: "heart", index: at });
           }
           // 문을 지나면 둘이 된다. 같은 공은 문 밖으로 나갔다 와야 다시 늘어난다
@@ -986,7 +955,7 @@ export function createShot(game: Game, angle: number) {
     settle() {
       const cleared = !cells.some(isBrick) && !boss;
       const turn = endTurn({
-        ...game, cells, boss, perks, level, xp, wall, focus, round: game.round + 1, x: landing ?? game.x,
+        ...game, cells, boss, perks, level, xp, wall, round: game.round + 1, x: landing ?? game.x,
         broken: game.broken + broken, slain: game.slain + slain, balls: game.balls + gained + (cleared ? CLEAR_BONUS : 0),
       });
       return { ...turn, cleared };

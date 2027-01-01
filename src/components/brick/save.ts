@@ -1,4 +1,4 @@
-import { BOSS_SIZE, BOSSES, COLS, FOCUS_MAX, newGame, PATTERNS, ROWS, TRAITS, wallMax, type Boss, type Cell, type Game } from "./engine";
+import { BOSS_SIZE, BOSSES, COLS, newGame, PATTERNS, ROWS, TRAITS, wallMax, type Boss, type Cell, type Game } from "./engine";
 import { isRow, ZONES } from "./field";
 import { PERKS } from "./perks";
 
@@ -58,7 +58,6 @@ export function readBrick(): BrickSave {
         form: -1,
         rows: Array.isArray(game.rows) ? game.rows.filter(isRow) : [],
         surgeAt: whole(game.surgeAt, 2, 1e6),
-        focus: whole(game.focus, 0, FOCUS_MAX),
       },
     };
   } catch {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronsDown } from "lucide-react";
 import GameLayout from "../layouts/GameLayout";
-import { BrickHud, FocusGauge } from "../components/brick/BrickHud";
+import { BrickHud } from "../components/brick/BrickHud";
 import BrickStage, { type BrickStageHandle, type Progress } from "../components/brick/BrickStage";
 import { BuildList, BuildStrip, PerkPopup } from "../components/brick/PerkCards";
 import { newGame, type Game } from "../components/brick/engine";
@@ -80,7 +80,7 @@ export default function BrickPage() {
     stageRef.current?.choose(index);
   };
 
-  const { level, xp, perks, focus } = live ?? game;
+  const { level, xp, perks } = live ?? game;
   const record = game.round > goal;
 
   return (
@@ -116,12 +116,11 @@ export default function BrickPage() {
           }}
         />
 
-        <div className="relative z-10 flex h-14 shrink-0 items-center gap-2 px-3">
-          {!game.over && <FocusGauge focus={focus} flying={flying} />}
-          {/* 자리를 비워 두어 버튼이 나타날 때 게이지 폭이 바뀌지 않는다 */}
+        <div className="relative z-10 flex h-14 shrink-0 items-center justify-between gap-2 px-3">
           {!game.over && (
-            <div className="flex w-32 shrink-0 justify-end">
-              {!flying ? <BuildStrip perks={perks} max={3} onOpen={() => setBuilding(true)} /> : recallable && (
+            <div className="flex min-h-10 w-full items-center justify-between">
+              {!flying ? <BuildStrip perks={perks} max={4} onOpen={() => setBuilding(true)} /> : <span />}
+              {flying && recallable && (
                 <button
                   onClick={() => {
                     stageRef.current?.recall();

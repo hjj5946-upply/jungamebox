@@ -6,16 +6,15 @@ import emberImg from "../../assets/brick/ember.webp";
 import frostImg from "../../assets/brick/frost.webp";
 import kingImg from "../../assets/brick/king.webp";
 import {
-  BOSS_SIZE, BOSSES, CLEAR_BONUS, COLS, createShot, hpAt, isBrick, MIN_ANGLE, PATTERNS, radiusOf, ROWS, STEP, trace, TRAITS, wallMax,
+  BOSS_SIZE, BOSSES, CLEAR_BONUS, COLS, createShot, hpAt, isBrick, MIN_ANGLE, PATTERNS, radiusOf, ROWS, STEP, trace, wallMax,
   type Attack, type Boss, type Brick, type Cell, type Game, type Shot, type Trait,
 } from "./engine";
-import { ZONES } from "./field";
 import { BALL_TONES, ZONE_LOOKS } from "./looks";
 import { FAMILIES, familyCount, PERKS, SET_AT, type Family } from "./perks";
 
 export type BrickStageHandle = { recall: () => void; choose: (index: number) => void };
 /** 쏘는 동안 바뀌는 값. pick 이 있으면 강화를 고를 차례다 */
-export type Progress = { level: number; xp: number; perks: number[]; pick: Shot["pick"]; focus: number };
+export type Progress = { level: number; xp: number; perks: number[]; pick: Shot["pick"] };
 
 type Props = {
   ref: Ref<BrickStageHandle>;
@@ -195,8 +194,6 @@ function createBossArt() {
   return (boss: Boss) => art[boss.skin];
 }
 
-const zoneBanner = (zone: number): Banner => ({ title: ZONES[zone].name, hint: ZONES[zone].hint, color: ZONE_LOOKS[zone].glow, at: performance.now() });
-
 /** 벽돌, 보스, 공, 조준선. 쏘고 나서 공이 모두 떨어질 때까지는 여기서 진행하고 결과만 알린다 */
 export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -216,7 +213,6 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
   useEffect(() => {
     // 새 판이면 첫 줄이 내려오는 모습부터 보여 준다
     if (game !== gameRef.current && game.round === 1) slideAtRef.current = performance.now();
-    if (game.round === 1) bannerRef.current = zoneBanner(game.zone);
     gameRef.current = game;
   }, [game]);
 
@@ -237,8 +233,6 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
     const flash = new Float32Array(COLS * ROWS);
     let slowUntil = 0;
     let burnUntil = 0;
-    /** 폭주가 켜진 정도. 0 에서 1 로 서서히 달아오른다 */
-    let heat = 0;
     let bossShown = 1; // 위쪽 막대에 보이는 보스 체력. 맞은 만큼 뒤늦게 줄어든다
     let shells: Shell[] = [];
     let orbs: { x: number; y: number; age: number }[] = [];
@@ -246,7 +240,7 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
     let wallShown = gameRef.current.wall;
     let wallHit = 0;
     // 페이지에 마지막으로 알린 값
-    let told = { level: 0, xp: -1, perks: gameRef.current.perks, pick: null as Shot["pick"], focus: -1 };
+    let told = { level: 0, xp: -1, perks: gameRef.current.perks, pick: null as Shot["pick"] };
     let pickAt = 0;
     let shards: Shard[] = [];
     let pops: Pop[] = [];
@@ -366,17 +360,6 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
           pops.push({ text: "레벨 업!", x: COLS / 2, y: 5.4, age: 0, life: 0.9, size: 0.8, color: "#ec4899" });
           sparks.ring(COLS / 2, 5.4, "#ec4899", 14, 0.5);
           vibrate([30, 30, 60]);
-        } else if (event.type === "fever") {
-          pops.push({ text: "폭주!", x: COLS / 2, y: 6.4, age: 0, life: 1.1, size: 1.1, color: "#f97316" });
-          sparks.ring(COLS / 2, 6.4, "#f97316", 18, 0.6);
-          shake = Math.max(shake, 0.8);
-          vibrate([40, 30, 90]);
-        } else if (event.type === "focus") {
-          for (const speed of [4, 8, 13]) sparks.ring(event.x, event.y, "#f59e0b", speed, 0.45);
-          sparks.burst(event.x, event.y, "#ffd36b", 24, 9, 0.14, 0.5);
-          pops.push({ text: "집중!", x: Math.min(COLS - 1, Math.max(1, event.x)), y: event.y - 0.7, age: 0, life: 0.8, size: 0.6, color: NOTICE_GOLD });
-          slowUntil = Math.max(slowUntil, now + 160); // 모이는 순간을 잠깐 붙잡는다
-          vibrate([20, 20, 60]);
         } else if (event.type === "bump") {
           flash[event.index] = 1;
           sparks.ring((event.index % COLS) + 0.5, Math.floor(event.index / COLS) + 0.5, "#f472b6", 4, 0.2);
@@ -847,13 +830,12 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
         }
         readEvents(shot, now);
         const { level, xp, perks, pick } = shot;
-        const focus = Math.floor(shot.focus);
         if (pick) rest = 0;
         // 레벨 업 글자나 보스가 터지는 모습을 보여 준 뒤에 창을 띄운다
         if (pick && pick !== told.pick && !pickAt) pickAt = Math.max(slowUntil, now + (told.pick ? 0 : LEVEL_MS));
         const shown = pick && pickAt && now < pickAt ? null : pick;
-        if (level !== told.level || xp !== told.xp || perks !== told.perks || shown !== told.pick || focus !== told.focus) {
-          told = { level, xp, perks, pick: shown, focus };
+        if (level !== told.level || xp !== told.xp || perks !== told.perks || shown !== told.pick) {
+          told = { level, xp, perks, pick: shown };
           if (shown) pickAt = 0;
           callbacksRef.current.onProgress(told);
         }
@@ -863,7 +845,7 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
           readEvents(shot, now);
         } else if (shot.done && now >= burnUntil && now >= slowUntil) {
           burnUntil = 0;
-          const { game: next, cleared, held, arrived, attacks, fresh, entered, surge } = shot.settle();
+          const { game: next, cleared, held, arrived, attacks, surge } = shot.settle();
           // 하나씩 차례로 날아가게 조금씩 늦춘다
           shells = attacks.map((attack, i) => ({ ...attack, age: -Math.min(i, 12) * 0.07 }));
           if (held) pops.push({ text: "얼음 땡! 안 내려왔어요", x: COLS / 2, y: 5.2, age: 0, life: 1.5, size: 0.62, color: "#0ea5e9" });
@@ -872,14 +854,10 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
             bannerRef.current = { title: `${BOSSES[next.boss?.skin ?? 0].name} 등장!`, hint: "맨 위에 다음 공격이 나와요", color: "#f43f5e", at: now };
             shake = 1;
             vibrate([120, 60, 120, 60, 200]);
-          } else if (fresh) {
-            bannerRef.current = { title: `${TRAITS[fresh].name} 벽돌`, hint: TRAITS[fresh].hint, color: "#a855f7", at: now };
           } else if (surge) {
-            bannerRef.current = { title: surge.name, hint: surge.hint, color: "#f59e0b", at: now };
+            // 벽돌이 쏟아지는 것은 화면으로 바로 보이므로 흔들림과 진동만 남긴다
             shake = 0.9;
             vibrate([40, 30, 40, 30, 80]);
-          } else if (entered) {
-            bannerRef.current = zoneBanner(next.zone);
           }
           if (cleared) {
             pops.push({ text: `올 클리어! 공 +${CLEAR_BONUS}`, x: COLS / 2, y: 4.2, age: 0, life: 1.6, size: 0.72, color: "#f59e0b" });
@@ -932,7 +910,6 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
       const w = COLS * size;
       const h = ROWS * size;
       const look = ZONE_LOOKS[current.zone];
-      heat += ((shot?.fever ? 1 : 0) - heat) * (1 - Math.exp(-dt * 6));
       drawGlow(ctx, look.glow, w / 2, 0, w * 0.75, dark ? 0.2 : 0.16);
       // 구역마다 다른 것이 떠다닌다. 시간으로 자리를 정하므로 따로 기억할 것이 없다
       ctx.fillStyle = look.mote;
@@ -945,13 +922,10 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
         ctx.fill();
       }
       ctx.globalAlpha = 1;
-      if (heat > 0.02) {
-        for (const x of [0, w]) drawGlow(ctx, "#f97316", x, h * 0.6, size * 3.4, heat * (0.35 + Math.sin(now / 90) * 0.1));
-      }
       // 공이 튕기는 벽
       ctx.lineCap = "round";
       ctx.lineWidth = 3;
-      ctx.strokeStyle = heat > 0.3 ? "#f97316" : look.glow;
+      ctx.strokeStyle = look.glow;
       ctx.globalAlpha = 0.45;
       ctx.beginPath();
       ctx.moveTo(1, h);
@@ -970,22 +944,23 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
         ctx.fillRect(0, h - size * 1.6, w, size * 1.6);
       }
 
-      if (shot && shot.hits >= 10) {
-        ctx.globalAlpha = (dark ? 0.2 : 0.14) + heat * 0.25;
-        ctx.fillStyle = shot.fever ? "#f97316" : ink;
+      // 가운데 큰 숫자는 이번에 쏘아 깬 벽돌 수
+      if (shot && shot.broke >= 3) {
+        ctx.globalAlpha = dark ? 0.2 : 0.14;
+        ctx.fillStyle = ink;
         ctx.font = `900 ${size * 1.9}px ${FONT}`;
-        ctx.fillText(`${shot.hits}`, w / 2, h * 0.7);
+        ctx.fillText(`${shot.broke}`, w / 2, h * 0.7);
         ctx.font = `900 ${size * 0.5}px ${FONT}`;
-        ctx.fillText("HIT", w / 2, h * 0.7 + size * 1.2);
+        ctx.fillText("깸", w / 2, h * 0.7 + size * 1.2);
         ctx.globalAlpha = 1;
       }
 
-      if (!shot && current.round < 3 && aimRef.current === null && !(bannerRef.current && now - bannerRef.current.at < 2000)) {
+      if (!shot && current.round === 1 && aimRef.current === null && !(bannerRef.current && now - bannerRef.current.at < 2000)) {
         ctx.globalAlpha = 0.6 + Math.sin(now / 300) * 0.25;
         ctx.fillStyle = ink;
         ctx.font = `800 ${size * 0.36}px ${FONT}`;
-        ctx.fillText(current.round === 1 ? "누른 채 방향을 정하고" : "공이 날 때 벽돌을 누르면", w / 2, h * 0.73);
-        ctx.fillText(current.round === 1 ? "손을 떼면 발사!" : "그곳으로 집중 사격!", w / 2, h * 0.73 + size * 0.5);
+        ctx.fillText("누른 채 방향을 정하고", w / 2, h * 0.73);
+        ctx.fillText("손을 떼면 발사!", w / 2, h * 0.73 + size * 0.5);
         ctx.globalAlpha = 1;
       }
 
@@ -1074,7 +1049,7 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
 
       const floor = (ROWS - radius) * size;
       if (shot) {
-        ctx.strokeStyle = shot.fever ? "rgba(251,146,60,0.55)" : tone ? `${BALL_TONES[tone][2]}88` : dark ? "rgba(103,232,249,0.4)" : "rgba(59,130,246,0.28)";
+        ctx.strokeStyle = tone ? `${BALL_TONES[tone][2]}88` : dark ? "rgba(103,232,249,0.4)" : "rgba(59,130,246,0.28)";
         ctx.lineCap = "round";
         ctx.lineWidth = ballR * 1.3;
         ctx.beginPath();
@@ -1083,7 +1058,7 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
           ctx.lineTo((ball.x - ball.vx * 0.03) * size, (ball.y - ball.vy * 0.03) * size);
         }
         ctx.stroke();
-        for (const ball of shot.balls) drawBall(ball.x * size, ball.y * size, ballR * (ball.comet ? 1.9 : 1), dark, shot.fever || ball.boost);
+        for (const ball of shot.balls) drawBall(ball.x * size, ball.y * size, ballR * (ball.comet ? 1.9 : 1), dark, ball.boost);
         if (shot.landing !== null) drawBall(shot.landing * size, floor, ballR, dark);
       }
       const waiting = shot ? shot.queue : current.balls;
@@ -1277,15 +1252,8 @@ export default function BrickStage({ ref, game, onShoot, onProgress, onSettle }:
     <div
       onPointerDown={(event) => {
         if (!event.isPrimary) return;
-        if (shotRef.current) {
-          // 공이 나는 동안 누르면 그곳으로 집중 사격
-          const { cell, ox, oy } = boardRef.current;
-          const box = event.currentTarget.getBoundingClientRect();
-          const x = (event.clientX - box.left - ox) / cell;
-          const y = (event.clientY - box.top - oy) / cell;
-          if (x > 0 && x < COLS && y > 0 && y < ROWS) shotRef.current.focusOn(x, y);
-          return;
-        }
+        // 공이 나는 동안에는 조준할 수 없다
+        if (shotRef.current) return;
         if (!ready()) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         aimAt(event);

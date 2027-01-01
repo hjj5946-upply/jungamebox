@@ -1,6 +1,6 @@
 import {
   Activity, ArrowUpFromLine, Bomb, BrickWall, Castle, CircleDot, CirclePlus, CloudLightning, Copy, Crosshair, DoorOpen, Dumbbell, Eraser, Flame, FlameKindling,
-  Magnet, Maximize, MountainSnow, MoveUp, Orbit, Package, Radiation, Rocket, ScanEye, Shield, Snowflake, Sparkles, Stars, Sun, Swords, Target, Thermometer, ThermometerSnowflake,
+  Magnet, Maximize, MountainSnow, MoveUp, Orbit, Package, Radiation, Rocket, Shield, Snowflake, Sparkles, Stars, Sun, Swords, Target, Thermometer, ThermometerSnowflake,
   TimerOff, Tornado, Wind, Wrench, Zap, type LucideIcon,
 } from "lucide-react";
 import type { Family, PerkId } from "./perks";
@@ -11,7 +11,7 @@ export const PERK_ICONS: Record<PerkId, LucideIcon> = {
   fire: Flame, fireHot: Thermometer, fireSpread: Wind, frost: Snowflake, shatter: CircleDot, freeze: TimerOff, sweep: Eraser,
   gold: Sun, pierce: MoveUp, meteor: Orbit, hunter: Swords, nuke: Radiation, storm: Tornado, zero: ThermometerSnowflake,
   galaxy: Stars, comet: Rocket, chain: Bomb, thunder: CloudLightning, inferno: FlameKindling, iceage: MountainSnow, citadel: Castle,
-  gateRate: DoorOpen, focus: ScanEye, wallHp: BrickWall, repair: Wrench, intercept: Shield, fortress: Castle,
+  gateRate: DoorOpen, focus: CircleDot, wallHp: BrickWall, repair: Wrench, intercept: Shield, fortress: Castle,
 };
 
 export const FAMILY_TONES: Record<Family, string> = {
